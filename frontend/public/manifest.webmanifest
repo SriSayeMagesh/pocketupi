@@ -1,0 +1,10 @@
+{
+  "name": "PocketUPI",
+  "short_name": "PocketUPI",
+  "description": "Connectivity-Independent Digital Payment System (Simulation)",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#020617",
+  "theme_color": "#059669",
+  "icons": []
+}
