@@ -286,6 +286,18 @@ export async function handleLocalFallback(url: string, options?: RequestInit): P
     saveState(s);
     return { status: 'PROVISIONED', tx_ref, new_savings_balance: s.savings[uid], new_offline_vault_balance: s.vaults[uid] };
   }
+  if (url === '/api/wallet/agent-cashin') {
+    const agent = s.users.find((u) => u.mobile === body.agent_mobile);
+    const cust = s.users.find((u) => u.mobile === body.customer_mobile);
+    const amt = Number(body.amount);
+    if (!agent || !cust) throw new Error('Customer not found.');
+    if ((s.agentFloat[agent.id] ?? 0) < amt) throw new Error('Insufficient agent float.');
+    s.agentFloat[agent.id] -= amt;
+    s.savings[cust.id] = (s.savings[cust.id] ?? 0) + amt;
+    s.txns.unshift({ tx_ref: `CSH${Date.now()}`, payer_id: agent.id, payee_id: cust.id, payer_vpa: agent.vpa, payee_vpa: cust.vpa, payee_name: cust.full_name, amount: amt, fee_mdr: 0, mode: 'AGENT_CASHIN', status: 'Successful', npci_response_code: '00', created_at: new Date().toISOString() });
+    saveState(s);
+    return { status: 'SUCCESS', credited_amount: amt, customer_vpa: cust.vpa, agent_commission: Math.round(amt * 0.5) / 100 };
+  }
   if (url.startsWith('/api/payments/resolve')) {
     const q = decodeURIComponent(url.split('identifier=')[1] || '').toLowerCase();
     const u = s.users.find((x) => x.vpa === q || x.mobile === q);

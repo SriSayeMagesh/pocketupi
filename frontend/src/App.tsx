@@ -29,6 +29,7 @@ import { PayOnlineOrQueue } from './components/PayOnlineOrQueue';
 import { SyncAndHistoryView } from './components/SyncAndHistoryView';
 import { UssdModeView } from './components/UssdModeView';
 import { WalletHome } from './components/WalletHome';
+import { DemoGuide, Economics, MoreServices } from './components/Upgrades';
 import { api } from './lib/api';
 import { type Lang } from './lib/i18n';
 import {
@@ -73,6 +74,7 @@ export default function App() {
   const [showAccountSwitch, setShowAccountSwitch] = useState(false);
   const [showTechGuideModal, setShowTechGuideModal] = useState(false);
   const [showProfileMenu, setShowProfileMenu] = useState(false);
+  const [showMore, setShowMore] = useState(false);
   const [toast, setToast] = useState('');
   const [isSyncing, setIsSyncing] = useState(false);
 
@@ -274,15 +276,6 @@ export default function App() {
             </button>
             <button
               type="button"
-              onClick={() => switchNetworkMode('CELLULAR_USSD')}
-              className={`flex items-center gap-1 rounded-full px-2 py-1 font-bold transition ${
-                networkMode === 'CELLULAR_USSD' ? 'bg-sky-600 text-white shadow-xs' : 'text-slate-600'
-              }`}
-            >
-              <Radio className="h-3 w-3" /> *99#
-            </button>
-            <button
-              type="button"
               onClick={() => switchNetworkMode('OFFLINE')}
               className={`flex items-center gap-1 rounded-full px-2 py-1 font-bold transition ${
                 networkMode === 'OFFLINE' ? 'bg-emerald-700 text-white shadow-xs' : 'text-slate-600'
@@ -322,6 +315,10 @@ export default function App() {
           </div>
         </div>
 
+        {authStage === 'APP' && user && wallet && (
+          <DemoGuide key={user.id} wallet={wallet} history={history} vouchers={pendingVouchers} online={networkMode === 'ONLINE'} />
+        )}
+
         {toast && (
           <div className="mx-3 mt-2 flex items-center justify-between rounded-2xl border border-emerald-200 bg-white px-3 py-2 text-[11px] font-semibold text-emerald-800 shadow-xs">
             <span>{toast}</span>
@@ -333,6 +330,9 @@ export default function App() {
 
         {/* Main Phone Viewport */}
         <div className="flex-1 overflow-y-auto px-4 pt-3 no-scrollbar">
+          {wallet && ['SYNC', 'HISTORY', 'MONITOR'].includes(mobileTab) && (
+            <Economics wallet={wallet} history={history} vouchers={pendingVouchers} users={demoUsers} />
+          )}
           {mobileTab === 'MONITOR' ? (
             <ComplianceMonitor
               activeUser={user}
@@ -432,12 +432,11 @@ export default function App() {
 
         {/* Bottom Native App Navigation Bar */}
         {authStage === 'APP' && user && mobileTab !== 'MONITOR' && (
-          <nav className="sticky bottom-0 grid grid-cols-5 border-t border-slate-200 bg-white px-1 py-2 text-[10px] font-semibold">
+          <nav className="sticky bottom-0 grid grid-cols-4 border-t border-slate-200 bg-white px-1 py-2 text-[10px] font-semibold">
             {[
               { id: 'HOME', label: networkMode === 'OFFLINE' ? 'Pocket' : 'Home', icon: Home },
               { id: 'PAY', label: 'Pay', icon: Send },
-              { id: 'OFFLINE_QR', label: 'QR Pay', icon: QrCode },
-              { id: 'USSD', label: '*99#', icon: Radio },
+              { id: 'MORE', label: 'More', icon: QrCode },
               { id: 'SYNC', label: 'Passbook', icon: RefreshCw },
             ].map((item) => {
               const Icon = item.icon;
@@ -447,6 +446,7 @@ export default function App() {
                   key={item.id}
                   type="button"
                   onClick={() => {
+                    if (item.id === 'MORE') return setShowMore(true);
                     setPrefillVpa(undefined);
                     setPrefillNote(undefined);
                     setPayMode('UPI');
@@ -462,6 +462,13 @@ export default function App() {
               );
             })}
           </nav>
+        )}
+
+        {showMore && (
+          <MoreServices
+            onClose={() => setShowMore(false)}
+            onPick={(t) => (t === 'USSD' ? switchNetworkMode('CELLULAR_USSD') : setMobileTab(t as MobileTab))}
+          />
         )}
 
         {/* In-App Menu / Account & SRO Drawer (Inside the Phone!) */}
@@ -564,6 +571,7 @@ export default function App() {
           onClose={() => setShowOnboarding(false)}
           onSuccess={async (newUser) => {
             setShowOnboarding(false);
+            localStorage.setItem('pocketupi_kyc_count', String(Number(localStorage.getItem('pocketupi_kyc_count') || 0) + 1));
             await hydrateAccountData(newUser);
             setAuthStage('BANK_LINK');
             setToast(`Welcome ${newUser.full_name}! Link your Bank & load Pocket.`);

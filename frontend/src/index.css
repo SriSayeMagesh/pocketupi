@@ -62,3 +62,7 @@
 .animate-buddy-talk { animation: buddyTalk 0.32s ease-in-out infinite; transform-origin: center 59px; }
 .animate-packet { animation: packetSlide 1.8s ease-in-out infinite; }
 .animate-pulse-ring { animation: pulseRing 1.5s ease-in-out infinite; transform-origin: center; }
+
+.demo-glow{outline:3px solid #f59e0b;outline-offset:2px}
+.demo-flash{animation:demoflash 1.2s 2}
+@keyframes demoflash{40%{background:#bbf7d0;border-color:#16a34a}}

@@ -11,6 +11,7 @@ import {
 import { getOrCreateDeviceKeyState, saveDeviceKeyState, saveOfflineVoucher } from '../lib/indexedDb';
 import { COPY, type Lang } from '../lib/i18n';
 import type { DemoUserSummary, OfflineVoucherRecord, UserProfile, WalletSummary } from '../types';
+import { MerchantSoundbox } from './Upgrades';
 import { OfflineCartoonGuide } from './OfflineCartoonGuide';
 
 interface Props {
@@ -294,6 +295,14 @@ export const OfflineModeView: React.FC<Props> = ({
             <ShieldCheck className="h-3.5 w-3.5 text-emerald-600" /> Signed by device ECDSA key • Zero internet used
           </div>
         </form>
+      )}
+
+      {paidReceipt && (
+        <MerchantSoundbox
+          voucher={paidReceipt.voucher}
+          vouchers={pendingVouchers}
+          merchant={demoUsers.some((u) => u.role !== 'consumer' && u.vpa === paidReceipt.voucher.payee_vpa)}
+        />
       )}
 
       {/* Cartoonic Real-Tech Guide right below the Pay Tab */}

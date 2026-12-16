@@ -1,3 +1,4 @@
+import { PincodeLookup } from './Upgrades';
 import React, { useState } from 'react';
 import { ArrowRight, Building2, CheckCircle2, Globe, Lock, PlusCircle, ShieldCheck, Sparkles } from 'lucide-react';
 import { api, type IfscDetails } from '../lib/api';
@@ -146,6 +147,8 @@ export const BankLinkStepScreen: React.FC<Props> = ({ user, wallet, onUpdated, o
               required
             />
           </div>
+
+          <PincodeLookup />
 
           <div>
             <label className="mb-1 flex items-center justify-between text-xs font-semibold text-slate-700">

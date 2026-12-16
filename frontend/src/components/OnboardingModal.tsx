@@ -1,3 +1,4 @@
+import { PincodeLookup } from './Upgrades';
 import React, { useEffect, useState } from 'react';
 import {
   CheckCircle2,
@@ -267,6 +268,8 @@ export const OnboardingModal: React.FC<Props> = ({ onClose, onSuccess }) => {
                 </select>
               </div>
             </div>
+          <PincodeLookup />
+
             <button
               onClick={() => {
                 if (otp.length !== 6) {
