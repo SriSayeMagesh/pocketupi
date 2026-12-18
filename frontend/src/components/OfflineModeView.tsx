@@ -80,8 +80,16 @@ export const OfflineModeView: React.FC<Props> = ({
     setConfirming(false);
     setError('');
     const amt = Number(amount);
-    if (!payeeUpi.includes('@')) {
-      setError('Enter a valid recipient UPI ID (e.g. babu.mart@pocketupi).');
+    const rawTarget = payeeUpi.trim();
+    const matchedByMobile = demoUsers.find((u) => u.mobile === rawTarget);
+    const resolvedVpa = matchedByMobile
+      ? matchedByMobile.vpa
+      : /^\d{10}$/.test(rawTarget)
+        ? `${rawTarget}@pocketupi`
+        : rawTarget.toLowerCase();
+
+    if (!resolvedVpa.includes('@')) {
+      setError('Enter a valid UPI ID (e.g. babu.mart@pocketupi) or 10-digit mobile number.');
       return;
     }
     if (!amt || amt <= 0) {
@@ -108,13 +116,15 @@ export const OfflineModeView: React.FC<Props> = ({
     const createdAt = new Date().toISOString();
     const txRef = `PKT-OFF-${crypto.randomUUID().slice(0, 6).toUpperCase()}`;
 
-    const matched = demoUsers.find((u) => u.vpa.toLowerCase() === payeeUpi.trim().toLowerCase());
-    const payeeName = matched?.full_name || payeeUpi.split('@')[0];
+    const matched = demoUsers.find(
+      (u) => u.vpa.toLowerCase() === resolvedVpa || u.mobile === rawTarget
+    );
+    const payeeName = matched?.full_name || resolvedVpa.split('@')[0];
 
     const canonicalMsg = canonicalOfflineMessage(
       prevHash,
       user.vpa,
-      payeeUpi.trim().toLowerCase(),
+      resolvedVpa,
       amt,
       nextCounter,
       nonce,
@@ -128,7 +138,7 @@ export const OfflineModeView: React.FC<Props> = ({
       idempotency_key: `IDEM-${txRef}-${nonce.slice(0, 6)}`,
       user_id: user.id,
       payer_vpa: user.vpa,
-      payee_vpa: payeeUpi.trim().toLowerCase(),
+      payee_vpa: resolvedVpa,
       payee_name: payeeName,
       amount: amt,
       mode: 'OFFLINE_QR',
@@ -302,11 +312,11 @@ export const OfflineModeView: React.FC<Props> = ({
           </div>
 
           <div>
-            <label className="mb-1 block text-xs font-semibold text-slate-700">Recipient UPI ID</label>
+            <label className="mb-1 block text-xs font-semibold text-slate-700">Recipient UPI ID or 10-Digit Mobile</label>
             <input
               value={payeeUpi}
               onChange={(e) => setPayeeUpi(e.target.value)}
-              placeholder="e.g. babu.mart@pocketupi"
+              placeholder="e.g. babu.mart@pocketupi or 9876500001"
               className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-mono text-xs font-semibold text-slate-900 outline-none focus:border-emerald-600 focus:bg-white"
               required
             />

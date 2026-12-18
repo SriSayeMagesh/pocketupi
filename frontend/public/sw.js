@@ -1,4 +1,4 @@
-const CACHE_NAME = 'pocketupi-shell-v3';
+const CACHE_NAME = 'pocketupi-shell-v4';
 const SHELL_ASSETS = ['./', './index.html', './manifest.webmanifest'];
 
 self.addEventListener('install', (event) => {
@@ -29,6 +29,7 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
+  // Navigation requests: network first, fallback to cached index.html when offline
   if (event.request.mode === 'navigate') {
     event.respondWith(
       fetch(event.request)
@@ -42,17 +43,20 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  event.respondWith(
-    caches.match(event.request).then(
-      (cached) =>
-        cached ||
-        fetch(event.request).then((res) => {
-          if (res.ok && url.origin === self.location.origin) {
-            const copy = res.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
-          }
-          return res;
-        })
-    )
-  );
+  // Same-origin JS/CSS/images/manifests: cache-first, and warm cache on fetch for offline lab use
+  if (url.origin === self.location.origin) {
+    event.respondWith(
+      caches.match(event.request).then(
+        (cached) =>
+          cached ||
+          fetch(event.request).then((res) => {
+            if (res.ok) {
+              const copy = res.clone();
+              caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
+            }
+            return res;
+          })
+      )
+    );
+  }
 });
