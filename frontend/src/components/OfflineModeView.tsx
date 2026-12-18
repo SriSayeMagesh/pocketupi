@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { addBlock } from '../lib/chain';
 import { QRCodeSVG } from 'qrcode.react';
-import { CheckCircle2, Lock, QrCode, Send, ShieldCheck, Volume2, WifiOff } from 'lucide-react';
+import { CheckCircle2, Lock, QrCode, Send, ShieldCheck, Store, Volume2, WifiOff } from 'lucide-react';
 import {
   canonicalOfflineMessage,
   playGpaySuccessSound,
@@ -234,6 +234,36 @@ export const OfflineModeView: React.FC<Props> = ({
             >
               Pay Again Offline
             </button>
+          </div>
+
+          {/* Two-Sided Live Merchant Soundbox Reaction */}
+          <div className="mt-2 rounded-2xl border border-emerald-300 bg-gradient-to-r from-emerald-50 to-teal-50 p-3 text-left shadow-xs">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <span className="flex h-7 w-7 items-center justify-center rounded-xl bg-emerald-600 text-white">
+                  <Store className="h-4 w-4" />
+                </span>
+                <div>
+                  <div className="text-[11px] font-extrabold text-emerald-950">
+                    {paidReceipt.voucher.payee_name} Soundbox
+                  </div>
+                  <div className="text-[10px] text-emerald-700">ECDSA Signature Verified Offline ✓</div>
+                </div>
+              </div>
+              <span className="rounded-full bg-emerald-600 px-2 py-0.5 text-[10px] font-bold text-white">
+                +₹{paidReceipt.voucher.amount}
+              </span>
+            </div>
+            <div className="mt-2 flex items-center justify-between rounded-xl bg-white/80 px-2.5 py-1.5 text-[10px] text-slate-700">
+              <span>🔊 &ldquo;Paid ₹{paidReceipt.voucher.amount} to {paidReceipt.voucher.payee_name}&rdquo;</span>
+              <button
+                type="button"
+                onClick={() => speakSoundbox(`Rupees ${paidReceipt.voucher.amount} received by ${paidReceipt.voucher.payee_name}`)}
+                className="font-bold text-emerald-700 underline"
+              >
+                Speak
+              </button>
+            </div>
           </div>
         </div>
       ) : (

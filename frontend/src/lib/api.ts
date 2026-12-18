@@ -56,6 +56,13 @@ export interface IfscDetails {
   UPI?: boolean;
 }
 
+export interface PincodeDetails {
+  PostOfficeName: string;
+  District: string;
+  State: string;
+  Pincode: string;
+}
+
 export const api = {
   health: () => apiFetch<{ status: string }>('/api/health', undefined, 2500),
   listUsers: () => apiFetch<any[]>('/api/auth/users'),
@@ -91,6 +98,26 @@ export const api = {
     const res = await fetch(`https://ifsc.razorpay.com/${encodeURIComponent(clean)}`);
     if (!res.ok) throw new Error('Invalid IFSC code or offline.');
     return (await res.json()) as IfscDetails;
+  },
+
+  /** Free / Open API: Live India Post Pincode directory lookup */
+  lookupPincode: async (pincode: string): Promise<PincodeDetails> => {
+    const clean = pincode.trim();
+    if (!/^\d{6}$/.test(clean)) throw new Error('Enter a valid 6-digit PIN code.');
+    const res = await fetch(`https://api.postalpincode.in/pincode/${encodeURIComponent(clean)}`);
+    if (!res.ok) throw new Error('Pincode service unreachable.');
+    const data = await res.json();
+    const entry = Array.isArray(data) ? data[0] : null;
+    if (!entry || entry.Status !== 'Success' || !entry.PostOffice?.length) {
+      throw new Error('PIN code not found.');
+    }
+    const po = entry.PostOffice[0];
+    return {
+      PostOfficeName: po.Name,
+      District: po.District,
+      State: po.State,
+      Pincode: clean,
+    };
   },
 
   getWallet: (userId: number) => apiFetch<any>(`/api/wallet/${userId}`),

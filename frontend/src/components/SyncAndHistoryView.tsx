@@ -59,6 +59,14 @@ export const SyncAndHistoryView: React.FC<Props> = ({
   const [disputeMsg, setDisputeMsg] = useState('');
 
   const unsynced = pendingVouchers.filter((v) => !v.synced && !(v as any).beamed);
+  const settledTxns = history.filter((t) => t.status === 'Successful');
+  const totalMdrSaved = settledTxns
+    .filter((t) => t.fee_mdr === 0 && t.mode !== 'VAULT_LOAD')
+    .reduce((sum, t) => sum + t.amount * 0.018, 0); // vs 1.8% card MDR
+  const totalMdrPaid = settledTxns.reduce((sum, t) => sum + Number(t.fee_mdr || 0), 0);
+  const agentCommission = settledTxns
+    .filter((t) => t.mode === 'AGENT_CASHIN')
+    .reduce((sum, t) => sum + Number(t.fee_mdr || 0), 0);
 
   const handleSyncAll = async () => {
     if (networkMode !== 'ONLINE') {
@@ -181,6 +189,36 @@ export const SyncAndHistoryView: React.FC<Props> = ({
       {disputeMsg && (
         <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-2.5 text-xs font-medium text-emerald-800">{disputeMsg}</div>
       )}
+
+      {/* Live Class-Slide FinTech Unit Economics Card */}
+      <div className="rounded-2xl border border-emerald-200 bg-gradient-to-br from-emerald-50 to-teal-50/70 p-3.5 shadow-xs">
+        <div className="mb-2 flex items-center justify-between">
+          <span className="text-[11px] font-extrabold uppercase tracking-wider text-emerald-900">
+            Live FinTech Unit Economics
+          </span>
+          <span className="rounded-full bg-white px-2 py-0.5 text-[10px] font-bold text-emerald-700">
+            RBI Escrow 100%
+          </span>
+        </div>
+        <div className="grid grid-cols-2 gap-2 text-[11px]">
+          <div className="rounded-xl bg-white/90 p-2">
+            <div className="text-slate-500">Aadhaar e-KYC Cost</div>
+            <div className="font-extrabold text-emerald-700">₹12 <span className="text-[10px] font-normal text-slate-400 line-through">₹600</span></div>
+          </div>
+          <div className="rounded-xl bg-white/90 p-2">
+            <div className="text-slate-500">Zero-MDR Savings</div>
+            <div className="tabular-nums font-extrabold text-[#1A73E8]">₹{totalMdrSaved.toFixed(0)} saved</div>
+          </div>
+          <div className="rounded-xl bg-white/90 p-2">
+            <div className="text-slate-500">Commercial MDR (&gt;₹2k)</div>
+            <div className="tabular-nums font-extrabold text-slate-800">₹{totalMdrPaid.toFixed(2)} (0.4%)</div>
+          </div>
+          <div className="rounded-xl bg-white/90 p-2">
+            <div className="text-slate-500">Kirana Agent Comm.</div>
+            <div className="tabular-nums font-extrabold text-amber-700">₹{agentCommission.toFixed(2)} (0.5%)</div>
+          </div>
+        </div>
+      </div>
 
       {tab === 'SYNC' ? (
         <div className="space-y-3">

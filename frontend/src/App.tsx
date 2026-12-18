@@ -5,6 +5,7 @@ import {
   HelpCircle,
   Home,
   Languages,
+  LayoutGrid,
   LogOut,
   Mail,
   QrCode,
@@ -21,6 +22,7 @@ import {
 import { AccountSwitchModal } from './components/AccountSwitchModal';
 import { BankLinkStepScreen } from './components/BankLinkStepScreen';
 import { ComplianceMonitor } from './components/ComplianceMonitor';
+import { GuidedDemoBar } from './components/GuidedDemoBar';
 import { LoginStepScreen } from './components/LoginStepScreen';
 import { OfflineCartoonGuide } from './components/OfflineCartoonGuide';
 import { OfflineModeView } from './components/OfflineModeView';
@@ -407,6 +409,36 @@ export default function App() {
           </div>
         )}
 
+        {authStage === 'APP' && user && mobileTab !== 'MONITOR' && (
+          <GuidedDemoBar
+            progress={{
+              loadedPocket: (wallet?.balances.offline_vault_balance ?? 0) > 0,
+              paidOnline: history.some(
+                (t) =>
+                  t.mode === 'ONLINE_UPI' &&
+                  !String(t.idempotency_key || '').startsWith('SEED')
+              ),
+              paidOffline: pendingVouchers.some((v) => v.mode === 'OFFLINE_QR'),
+              syncedBack: pendingVouchers.some((v) => v.mode === 'OFFLINE_QR' && v.synced),
+            }}
+            onJumpStep={(step) => {
+              if (step === 1) {
+                switchNetworkMode('ONLINE');
+                setAuthStage('BANK_LINK');
+              } else if (step === 2) {
+                switchNetworkMode('ONLINE');
+                setMobileTab('PAY');
+              } else if (step === 3) {
+                switchNetworkMode('OFFLINE');
+                setMobileTab('HOME');
+              } else {
+                switchNetworkMode('ONLINE');
+                setMobileTab('SYNC');
+              }
+            }}
+          />
+        )}
+
         {/* Main Phone Viewport */}
         <div className="flex-1 overflow-y-auto px-4 pt-3 no-scrollbar">
           {user && ['SYNC', 'HISTORY'].includes(mobileTab) && <OfflineChain user={user} />}
@@ -530,13 +562,13 @@ export default function App() {
           )}
         </div>
 
-        {/* Bottom Native App Navigation Bar */}
+        {/* Bottom Native App Navigation Bar (Decluttered 5-tab bar) */}
         {authStage === 'APP' && user && mobileTab !== 'MONITOR' && (
           <nav className="sticky bottom-0 grid grid-cols-4 border-t border-slate-200 bg-white px-1 py-2 text-[10px] font-semibold">
             {[
               { id: 'HOME', label: networkMode === 'OFFLINE' ? 'Pocket' : 'Home', icon: Home },
               { id: 'PAY', label: 'Pay', icon: Send },
-              { id: 'MORE', label: 'More', icon: QrCode },
+              { id: 'OFFLINE_QR', label: 'QR Pay', icon: QrCode },
               { id: 'SYNC', label: 'Passbook', icon: RefreshCw },
             ].map((item) => {
               const Icon = item.icon;
@@ -561,6 +593,16 @@ export default function App() {
                 </button>
               );
             })}
+            <button
+              type="button"
+              onClick={() => setShowProfileMenu(true)}
+              className={`flex flex-col items-center gap-0.5 py-0.5 ${
+                showProfileMenu || mobileTab === 'USSD' ? 'text-[#1A73E8]' : 'text-slate-400 hover:text-slate-700'
+              }`}
+            >
+              <LayoutGrid className="h-4 w-4" />
+              <span>More</span>
+            </button>
           </nav>
         )}
 
@@ -627,6 +669,17 @@ export default function App() {
                   className="flex w-full items-center gap-2.5 rounded-2xl border border-slate-200 px-3.5 py-2.5 font-bold text-slate-800 hover:bg-slate-50"
                 >
                   <UserPlus className="h-4 w-4 text-emerald-600" /> New Customer e-KYC
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowProfileMenu(false);
+                    setMobileTab('USSD');
+                  }}
+                  className="flex w-full items-center gap-2.5 rounded-2xl border border-slate-200 px-3.5 py-2.5 font-bold text-slate-800 hover:bg-slate-50"
+                >
+                  <Radio className="h-4 w-4 text-sky-600" /> *99# USSD Cellular Gateway
                 </button>
 
                 <button
