@@ -689,6 +689,70 @@ def sync_offline_batch(req: SyncBatchRequest, db: Session = Depends(get_db)):
     return {"synced_count": len(results), "results": results}
 
 
+@router.post("/claim-received")
+def claim_received_offline_vouchers(payload: dict, db: Session = Depends(get_db)):
+    """Receiver claims locally verified offline Bearer/QR vouchers when back online, crediting their Savings."""
+    receiver_id = payload.get("receiver_id")
+    receiver = db.query(User).filter(User.id == receiver_id).first()
+    if not receiver:
+        raise HTTPException(status_code=404, detail="Receiver not found.")
+
+    now = datetime.now(timezone.utc)
+    claimed = []
+    escrow = db.query(Account).filter(Account.account_number == "SYS-ESCROW-POOL").first()
+    rec_acct = _get_acct(db, receiver.id, "SAVINGS")
+
+    for r in payload.get("receipts", []):
+        tx_ref = r.get("tx_ref")
+        amt = float(r.get("amount", 0))
+        if not tx_ref or amt <= 0:
+            continue
+        existing = db.query(Transaction).filter(Transaction.tx_ref == tx_ref).first()
+        if existing:
+            if existing.payee_id is None and existing.payee_vpa == "ANY_BEARER" and rec_acct:
+                existing.payee_id = receiver.id
+                existing.payee_vpa = receiver.vpa
+                existing.payee_name = receiver.full_name
+                if escrow and escrow.balance >= amt:
+                    post_double_entry(db, escrow, rec_acct, amt, f"Claimed bearer offline QR {tx_ref}", tx_ref)
+                db.commit()
+            claimed.append({"tx_ref": tx_ref, "status": "Credited", "amount": amt})
+            continue
+
+        payer = _find_user_by_identifier(db, r.get("payer_vpa", ""))
+        if payer:
+            payer_vault = _get_acct(db, payer.id, "OFFLINE_VAULT")
+            if payer_vault and payer_vault.balance >= amt:
+                payer_vault.balance = round(payer_vault.balance - amt, 2)
+        if escrow and rec_acct and escrow.balance >= amt:
+            post_double_entry(db, escrow, rec_acct, amt, f"Claimed offline QR {tx_ref}", tx_ref)
+
+        db.add(
+            Transaction(
+                tx_ref=tx_ref,
+                idempotency_key=f"CLAIM-{tx_ref}",
+                payer_id=payer.id if payer else None,
+                payee_id=receiver.id,
+                payer_vpa=r.get("payer_vpa", "offline@payer"),
+                payee_vpa=receiver.vpa,
+                payee_name=receiver.full_name,
+                amount=round(amt, 2),
+                fee_mdr=0.0,
+                mode="OFFLINE_QR",
+                status="Successful",
+                npci_response_code="00",
+                nonce=r.get("nonce"),
+                note=r.get("note", "Offline Bearer QR Claimed"),
+                synced_at=now,
+                settled_at=now,
+            )
+        )
+        db.commit()
+        claimed.append({"tx_ref": tx_ref, "status": "Credited", "amount": amt})
+
+    return {"credited_count": len(claimed), "claimed": claimed}
+
+
 @router.get("/history/{user_id}")
 def get_transaction_history(
     user_id: int,

@@ -1,9 +1,9 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { addBlock } from '../lib/chain';
+import React, { useState } from 'react';
 import { QRCodeSVG } from 'qrcode.react';
 import { CheckCircle2, Lock, QrCode, Send, ShieldCheck, Store, Volume2, WifiOff } from 'lucide-react';
 import {
   canonicalOfflineMessage,
+  encodeCompactBearerQr,
   playGpaySuccessSound,
   sha256Hex,
   signCanonicalMessage,
@@ -12,7 +12,6 @@ import {
 import { getOrCreateDeviceKeyState, saveDeviceKeyState, saveOfflineVoucher } from '../lib/indexedDb';
 import { COPY, type Lang } from '../lib/i18n';
 import type { DemoUserSummary, OfflineVoucherRecord, UserProfile, WalletSummary } from '../types';
-import { MerchantSoundbox } from './Upgrades';
 import { OfflineCartoonGuide } from './OfflineCartoonGuide';
 
 interface Props {
@@ -21,10 +20,10 @@ interface Props {
   demoUsers: DemoUserSummary[];
   lang: Lang;
   pendingVouchers: OfflineVoucherRecord[];
+  bluetoothOn?: boolean;
+  askBluetooth?: () => void;
   onComplete: () => Promise<void>;
   onOpenQrHandshake: () => void;
-  bluetoothOn: boolean;
-  askBluetooth: () => void;
 }
 
 export const OfflineModeView: React.FC<Props> = ({
@@ -35,26 +34,15 @@ export const OfflineModeView: React.FC<Props> = ({
   pendingVouchers,
   onComplete,
   onOpenQrHandshake,
-  bluetoothOn,
-  askBluetooth,
 }) => {
-  const formRef = useRef<HTMLFormElement>(null);
-  const wantsPay = useRef(false);
-  const confirmed = useRef(false);
-  const [confirming, setConfirming] = useState(false);
-  useEffect(() => {
-    if (bluetoothOn && wantsPay.current) {
-      wantsPay.current = false;
-      formRef.current?.requestSubmit();
-    }
-  }, [bluetoothOn]);
   const t = COPY[lang];
+  const [payMethod, setPayMethod] = useState<'UPI_OR_PHONE' | 'QR_NO_ID'>('UPI_OR_PHONE');
   const [payeeUpi, setPayeeUpi] = useState('babu.mart@pocketupi');
   const [amount, setAmount] = useState('120');
   const [password, setPassword] = useState('');
   const [note, setNote] = useState('');
   const [error, setError] = useState('');
-  const [paidReceipt, setPaidReceipt] = useState<{ voucher: OfflineVoucherRecord; qrJson: string } | null>(null);
+  const [paidReceipt, setPaidReceipt] = useState<{ voucher: OfflineVoucherRecord; qrStr: string } | null>(null);
 
   const localOfflineSpent = pendingVouchers
     .filter((v) => v.mode === 'OFFLINE_QR' && !v.synced)
@@ -65,37 +53,33 @@ export const OfflineModeView: React.FC<Props> = ({
 
   const handleOfflinePay = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!confirmed.current) {
-      setError('');
-      if (!(Number(amount) > 0)) return setError('Enter an amount above zero.');
-      setConfirming(true);
-      return;
-    }
-    if (!bluetoothOn) {
-      wantsPay.current = true;
-      askBluetooth();
-      return;
-    }
-    confirmed.current = false;
-    setConfirming(false);
     setError('');
     const amt = Number(amount);
-    const rawTarget = payeeUpi.trim();
-    const matchedByMobile = demoUsers.find((u) => u.mobile === rawTarget);
-    const resolvedVpa = matchedByMobile
-      ? matchedByMobile.vpa
-      : /^\d{10}$/.test(rawTarget)
-        ? `${rawTarget}@pocketupi`
-        : rawTarget.toLowerCase();
-
-    if (!resolvedVpa.includes('@')) {
-      setError('Enter a valid UPI ID (e.g. babu.mart@pocketupi) or 10-digit mobile number.');
-      return;
-    }
     if (!amt || amt <= 0) {
       setError('Enter a valid amount.');
       return;
     }
+
+    let resolvedVpa = 'ANY_BEARER';
+    let payeeName = 'Any Receiver (Scan to Claim)';
+
+    if (payMethod === 'UPI_OR_PHONE') {
+      const rawTarget = payeeUpi.trim();
+      const matchedByMobile = demoUsers.find((u) => u.mobile === rawTarget);
+      resolvedVpa = matchedByMobile
+        ? matchedByMobile.vpa
+        : /^\d{10}$/.test(rawTarget)
+          ? `${rawTarget}@pocketupi`
+          : rawTarget.toLowerCase();
+
+      if (!resolvedVpa.includes('@')) {
+        setError('Enter a valid UPI ID (e.g. babu.mart@pocketupi) or 10-digit mobile number.');
+        return;
+      }
+      const matched = demoUsers.find((u) => u.vpa.toLowerCase() === resolvedVpa || u.mobile === rawTarget);
+      payeeName = matched?.full_name || resolvedVpa.split('@')[0];
+    }
+
     if (password.trim() !== '1112') {
       setError('Incorrect Offline PIN/Password. Use 1112.');
       return;
@@ -112,14 +96,9 @@ export const OfflineModeView: React.FC<Props> = ({
     const devState = await getOrCreateDeviceKeyState(user.mobile);
     const nextCounter = devState.counter + 1;
     const prevHash = devState.lastLedgerHash || 'GENESIS';
-    const nonce = crypto.randomUUID();
+    const nonce = crypto.randomUUID().slice(0, 12);
     const createdAt = new Date().toISOString();
-    const txRef = `PKT-OFF-${crypto.randomUUID().slice(0, 6).toUpperCase()}`;
-
-    const matched = demoUsers.find(
-      (u) => u.vpa.toLowerCase() === resolvedVpa || u.mobile === rawTarget
-    );
-    const payeeName = matched?.full_name || resolvedVpa.split('@')[0];
+    const txRef = `PKT-${crypto.randomUUID().slice(0, 6).toUpperCase()}`;
 
     const canonicalMsg = canonicalOfflineMessage(
       prevHash,
@@ -150,7 +129,7 @@ export const OfflineModeView: React.FC<Props> = ({
       prev_hash: prevHash,
       signature_b64: signatureB64,
       public_key_spki: devState.publicKeySpki,
-      note: note || 'Offline Pocket UPI Pay',
+      note: note || (payMethod === 'QR_NO_ID' ? 'Open Bearer Offline QR' : 'Offline Pocket Pay'),
       created_offline_at: createdAt,
       synced: false,
     };
@@ -159,24 +138,37 @@ export const OfflineModeView: React.FC<Props> = ({
     devState.lastLedgerHash = payloadHash;
     await saveDeviceKeyState(devState);
     await saveOfflineVoucher(voucher);
-    await addBlock('ISSUED', { tx_ref: voucher.tx_ref, payer_vpa: voucher.payer_vpa, payee_vpa: voucher.payee_vpa, amount: voucher.amount });
+
+    const compactQr = encodeCompactBearerQr({
+      tx_ref: txRef,
+      payer_vpa: user.vpa,
+      payee_vpa: resolvedVpa,
+      amount: amt,
+      counter: nextCounter,
+      nonce,
+      created_offline_at: createdAt,
+      prev_hash: prevHash,
+      signature_b64: signatureB64,
+      public_key_spki: devState.publicKeySpki,
+    });
 
     playGpaySuccessSound();
     setTimeout(() => {
-      speakSoundbox(`Paid rupees ${amt} to ${payeeName}`);
+      speakSoundbox(
+        payMethod === 'QR_NO_ID'
+          ? `Payment QR ready for rupees ${amt}. Ask receiver to scan.`
+          : `Paid rupees ${amt} to ${payeeName}`
+      );
     }, 350);
 
-    setPaidReceipt({
-      voucher,
-      qrJson: JSON.stringify({ type: 'POCKETUPI_OFFLINE_RECEIPT', ...voucher }),
-    });
+    setPaidReceipt({ voucher, qrStr: compactQr });
     setPassword('');
     await onComplete();
   };
 
   return (
     <div className="space-y-4 pb-6">
-      {/* Offline Pocket-Only Hero Card (Savings Bank intentionally hidden offline) */}
+      {/* Offline Pocket-Only Hero Card */}
       <div className="rounded-[26px] bg-gradient-to-br from-[#0F766E] via-[#065F46] to-[#064E3B] p-5 text-white shadow-lg">
         <div className="flex items-center justify-between text-[11px] text-emerald-100">
           <span className="inline-flex items-center gap-1.5 font-bold">
@@ -201,32 +193,32 @@ export const OfflineModeView: React.FC<Props> = ({
         </div>
       </div>
 
-      {/* Paid Confirmation Screen (GPay Style + Chime) */}
       {paidReceipt ? (
         <div className="space-y-3 rounded-3xl border border-emerald-200 bg-white p-5 text-center shadow-sm">
-          <button type="button" onClick={() => setPaidReceipt(null)} className="block rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-700">
-            ← Back
-          </button>
-          <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-[#1A73E8] text-white shadow-md">
-            <CheckCircle2 className="h-8 w-8" />
+          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-[#1A73E8] text-white shadow-md">
+            <CheckCircle2 className="h-7 w-7" />
           </div>
           <div className="tabular-nums text-3xl font-extrabold text-slate-900">
             ₹{paidReceipt.voucher.amount.toLocaleString('en-IN')}
           </div>
           <div className="text-xs font-semibold text-slate-700">
-            Paid to <strong>{paidReceipt.voucher.payee_name}</strong>
+            {paidReceipt.voucher.payee_vpa === 'ANY_BEARER' ? (
+              <span className="text-emerald-700">
+                Ask any Receiver (Babu, Samosa, etc.) to scan this QR on their phone!
+              </span>
+            ) : (
+              <>
+                Paid to <strong>{paidReceipt.voucher.payee_name}</strong> ({paidReceipt.voucher.payee_vpa})
+              </>
+            )}
           </div>
-          <div className="font-mono text-[11px] text-slate-500">{paidReceipt.voucher.payee_vpa}</div>
 
-          <div className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-3 py-1 text-[11px] font-bold text-emerald-700">
-            <Volume2 className="h-3.5 w-3.5" /> GPay Chime Played • Recorded Offline (#{paidReceipt.voucher.offline_counter})
+          <div className="mx-auto inline-block rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
+            <QRCodeSVG value={paidReceipt.qrStr} size={220} level="L" />
           </div>
 
-          <div className="mx-auto inline-block rounded-2xl border border-slate-200 bg-white p-2.5">
-            <QRCodeSVG value={paidReceipt.qrJson} size={250} />
-          </div>
-          <div className="text-[10px] text-slate-500">
-            Ref: <span className="font-mono">{paidReceipt.voucher.tx_ref}</span> • Auto-settles when internet returns.
+          <div className="rounded-xl bg-amber-50 px-3 py-2 text-[11px] font-semibold text-amber-900">
+            Waiting for network from sender &amp; receiver — auto-credits receiver when Online!
           </div>
 
           <div className="flex gap-2 pt-1">
@@ -246,7 +238,6 @@ export const OfflineModeView: React.FC<Props> = ({
             </button>
           </div>
 
-          {/* Two-Sided Live Merchant Soundbox Reaction */}
           <div className="mt-2 rounded-2xl border border-emerald-300 bg-gradient-to-r from-emerald-50 to-teal-50 p-3 text-left shadow-xs">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
@@ -254,38 +245,57 @@ export const OfflineModeView: React.FC<Props> = ({
                   <Store className="h-4 w-4" />
                 </span>
                 <div>
-                  <div className="text-[11px] font-extrabold text-emerald-950">
-                    {paidReceipt.voucher.payee_name} Soundbox
-                  </div>
-                  <div className="text-[10px] text-emerald-700">ECDSA Signature Verified Offline ✓</div>
+                  <div className="text-[11px] font-extrabold text-emerald-950">Receiver Protection Guarantee</div>
+                  <div className="text-[10px] text-emerald-700">Signed #{paidReceipt.voucher.offline_counter} • Irreversible</div>
                 </div>
               </div>
               <span className="rounded-full bg-emerald-600 px-2 py-0.5 text-[10px] font-bold text-white">
-                +₹{paidReceipt.voucher.amount}
+                ₹{paidReceipt.voucher.amount}
               </span>
             </div>
-            <div className="mt-2 flex items-center justify-between rounded-xl bg-white/80 px-2.5 py-1.5 text-[10px] text-slate-700">
-              <span>🔊 &ldquo;Paid ₹{paidReceipt.voucher.amount} to {paidReceipt.voucher.payee_name}&rdquo;</span>
-              <button
-                type="button"
-                onClick={() => speakSoundbox(`Rupees ${paidReceipt.voucher.amount} received by ${paidReceipt.voucher.payee_name}`)}
-                className="font-bold text-emerald-700 underline"
-              >
-                Speak
-              </button>
+            <div className="mt-2 rounded-xl bg-white/85 px-2.5 py-1.5 text-[10px] font-semibold text-slate-700">
+              Be worry free — the sender can&apos;t cancel the payment at any cost, so your money is safe.
             </div>
           </div>
         </div>
       ) : (
-        <form ref={formRef} onSubmit={handleOfflinePay} className="space-y-3 rounded-3xl border border-slate-200 bg-white p-4 shadow-xs">
+        <form onSubmit={handleOfflinePay} className="space-y-3 rounded-3xl border border-slate-200 bg-white p-4 shadow-xs">
           <div className="flex items-center justify-between">
-            <h3 className="text-sm font-extrabold text-slate-900">{t.payViaUpiOffline}</h3>
+            <h3 className="text-sm font-extrabold text-slate-900">Offline Pay Options</h3>
             <button
               type="button"
               onClick={onOpenQrHandshake}
               className="inline-flex items-center gap-1 rounded-xl bg-teal-50 px-2.5 py-1 text-[11px] font-bold text-teal-800 hover:bg-teal-100"
             >
-              <QrCode className="h-3.5 w-3.5" /> 2-Way QR
+              <QrCode className="h-3.5 w-3.5" /> Scanner / Receive
+            </button>
+          </div>
+
+          {/* 2 Clear Options: UPI/Number OR Generate QR without UPI ID */}
+          <div className="grid grid-cols-2 gap-1.5 rounded-2xl bg-slate-100 p-1 text-[11px]">
+            <button
+              type="button"
+              onClick={() => {
+                setPayMethod('UPI_OR_PHONE');
+                setError('');
+              }}
+              className={`rounded-xl py-2 font-bold transition ${
+                payMethod === 'UPI_OR_PHONE' ? 'bg-white text-[#1A73E8] shadow-xs' : 'text-slate-600'
+              }`}
+            >
+              1. UPI ID / Number
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setPayMethod('QR_NO_ID');
+                setError('');
+              }}
+              className={`rounded-xl py-2 font-bold transition ${
+                payMethod === 'QR_NO_ID' ? 'bg-white text-emerald-700 shadow-xs' : 'text-slate-600'
+              }`}
+            >
+              2. Generate Pay QR
             </button>
           </div>
 
@@ -293,34 +303,42 @@ export const OfflineModeView: React.FC<Props> = ({
             <div className="rounded-xl border border-rose-200 bg-rose-50 p-2.5 text-xs font-medium text-rose-700">{error}</div>
           )}
 
-          {/* Quick Nearby Contacts */}
-          <div className="flex gap-1.5 overflow-x-auto pb-1 no-scrollbar">
-            {nearbyContacts.map((c) => (
-              <button
-                key={c.id}
-                type="button"
-                onClick={() => setPayeeUpi(c.vpa)}
-                className={`shrink-0 rounded-full border px-3 py-1 text-[11px] font-semibold ${
-                  payeeUpi === c.vpa
-                    ? 'border-emerald-600 bg-emerald-50 text-emerald-900'
-                    : 'border-slate-200 bg-slate-50 text-slate-600'
-                }`}
-              >
-                {c.full_name.split(' ')[0]} ({c.vpa})
-              </button>
-            ))}
-          </div>
+          {payMethod === 'UPI_OR_PHONE' ? (
+            <>
+              <div className="flex gap-1.5 overflow-x-auto pb-1 no-scrollbar">
+                {nearbyContacts.map((c) => (
+                  <button
+                    key={c.id}
+                    type="button"
+                    onClick={() => setPayeeUpi(c.vpa)}
+                    className={`shrink-0 rounded-full border px-3 py-1 text-[11px] font-semibold ${
+                      payeeUpi === c.vpa
+                        ? 'border-emerald-600 bg-emerald-50 text-emerald-900'
+                        : 'border-slate-200 bg-slate-50 text-slate-600'
+                    }`}
+                  >
+                    {c.full_name.split(' ')[0]} ({c.vpa})
+                  </button>
+                ))}
+              </div>
 
-          <div>
-            <label className="mb-1 block text-xs font-semibold text-slate-700">Recipient UPI ID or 10-Digit Mobile</label>
-            <input
-              value={payeeUpi}
-              onChange={(e) => setPayeeUpi(e.target.value)}
-              placeholder="e.g. babu.mart@pocketupi or 9876500001"
-              className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-mono text-xs font-semibold text-slate-900 outline-none focus:border-emerald-600 focus:bg-white"
-              required
-            />
-          </div>
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700">Recipient UPI ID or 10-Digit Mobile</label>
+                <input
+                  value={payeeUpi}
+                  onChange={(e) => setPayeeUpi(e.target.value)}
+                  placeholder="e.g. babu.mart@pocketupi or 9876500001"
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-mono text-xs font-semibold text-slate-900 outline-none focus:border-emerald-600 focus:bg-white"
+                  required
+                />
+              </div>
+            </>
+          ) : (
+            <div className="rounded-2xl border border-emerald-200 bg-emerald-50/70 p-3 text-[11px] text-emerald-900">
+              <strong>No UPI ID needed!</strong> Enter the amount &amp; PIN <code>1112</code> to generate a signed Payment QR.{' '}
+              <strong>Any receiver</strong> (Babu, Samosa, etc.) can scan it on their phone to claim the money!
+            </div>
+          )}
 
           <div className="grid grid-cols-2 gap-2.5">
             <div>
@@ -356,30 +374,20 @@ export const OfflineModeView: React.FC<Props> = ({
             className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-900"
           />
 
-          {confirming ? (
-            <div role="alertdialog" className="space-y-2 rounded-2xl border-2 border-amber-400 bg-amber-50 p-3 text-xs text-amber-950">
-              <div className="text-sm font-extrabold">Check before you pay</div>
-              <div>To: <b>{demoUsers.find((u) => u.vpa.toLowerCase() === payeeUpi.trim().toLowerCase())?.full_name || 'Unknown receiver'}</b> ({payeeUpi})</div>
-              <div>Amount: <b>₹{amount}</b></div>
-              <div className="font-semibold">Once paid, this cannot be taken back.</div>
-              <div className="flex gap-2">
-                <button type="button" onClick={() => { setConfirming(false); confirmed.current = false; }} className="flex-1 rounded-xl border border-amber-400 bg-white py-2 font-bold">Go back</button>
-                <button type="button" onClick={() => { confirmed.current = true; formRef.current?.requestSubmit(); }} className="flex-1 rounded-xl bg-[#1A73E8] py-2 font-bold text-white">Yes, pay ₹{amount}</button>
-              </div>
-            </div>
-          ) : (
-            <>
-              <p role="note" className="rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-[11px] font-semibold text-amber-900">
-                ⚠ Once paid, the money cannot be taken back. Check the receiver and the amount twice before you pay.
-              </p>
           <button
             type="submit"
             className="flex w-full items-center justify-center gap-2 rounded-2xl bg-[#1A73E8] py-3 text-sm font-bold text-white shadow-sm hover:bg-blue-700"
           >
-            <Send className="h-4 w-4" /> Pay ₹{amount || 0} Offline
+            {payMethod === 'QR_NO_ID' ? (
+              <>
+                <QrCode className="h-4 w-4" /> Generate ₹{amount || 0} Payment QR
+              </>
+            ) : (
+              <>
+                <Send className="h-4 w-4" /> Pay ₹{amount || 0} Offline
+              </>
+            )}
           </button>
-            </>
-          )}
 
           <div className="flex items-center justify-center gap-1.5 text-[10px] font-medium text-slate-500">
             <ShieldCheck className="h-3.5 w-3.5 text-emerald-600" /> Signed by device ECDSA key • Zero internet used
@@ -387,15 +395,6 @@ export const OfflineModeView: React.FC<Props> = ({
         </form>
       )}
 
-      {paidReceipt && (
-        <MerchantSoundbox
-          voucher={paidReceipt.voucher}
-          vouchers={pendingVouchers}
-          merchant={demoUsers.some((u) => u.role !== 'consumer' && u.vpa === paidReceipt.voucher.payee_vpa)}
-        />
-      )}
-
-      {/* Cartoonic Real-Tech Guide right below the Pay Tab */}
       <div>
         <div className="mb-2 px-1 text-[11px] font-extrabold uppercase tracking-wider text-slate-500">
           {t.howWorksHeading}

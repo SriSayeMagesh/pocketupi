@@ -148,6 +148,11 @@ export const api = {
       },
       8000
     ),
+  claimReceivedOffline: (receiver_id: number, receipts: any[]) =>
+    apiFetch<any>('/api/payments/claim-received', {
+      method: 'POST',
+      body: JSON.stringify({ receiver_id, receipts }),
+    }),
   getHistory: (userId: number, status?: string, mode?: string) => {
     const params = new URLSearchParams();
     if (status) params.set('status', status);

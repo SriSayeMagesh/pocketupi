@@ -33,7 +33,7 @@ import { SyncAndHistoryView } from './components/SyncAndHistoryView';
 import { UssdModeView } from './components/UssdModeView';
 import { WalletHome } from './components/WalletHome';
 import { addBlock } from './lib/chain';
-import { getMerchantReceipts, saveMerchantOfflineReceipt } from './lib/indexedDb';
+import { getMerchantOfflineReceipts, getMerchantReceipts, saveMerchantOfflineReceipt } from './lib/indexedDb';
 import { BluetoothPrompt, OfflineChain, QrBasket, DemoGuide, Economics, MoreServices } from './components/Upgrades';
 import { api } from './lib/api';
 import { type Lang } from './lib/i18n';
@@ -243,6 +243,20 @@ export default function App() {
           }
           if (!cancelled) {
             setToast(`Auto-synced ${res.synced_count} offline payment(s) with bank!`);
+          }
+        }
+
+        // Auto-credit any offline QR payments received by this account once back Online
+        const received = await getMerchantOfflineReceipts(activeUser.vpa);
+        const unclaimed = received.filter((r) => !r.synced);
+        if (unclaimed.length > 0) {
+          const claimRes = await api.claimReceivedOffline(activeUser.id, unclaimed);
+          for (const r of unclaimed) {
+            await saveMerchantOfflineReceipt({ ...r, status: 'Successful', synced: true });
+          }
+          if (!cancelled && claimRes.credited_count > 0) {
+            const totalAdded = unclaimed.reduce((sum, item) => sum + Number(item.amount || 0), 0);
+            setToast(`Credited ₹${totalAdded.toLocaleString('en-IN')} from ${claimRes.credited_count} offline payment(s)!`);
           }
         }
         if (!cancelled) await refreshActiveData();

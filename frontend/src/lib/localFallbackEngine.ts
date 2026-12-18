@@ -378,6 +378,48 @@ export async function handleLocalFallback(url: string, options?: RequestInit): P
     saveState(s);
     return { synced_count: results.length, results };
   }
+  if (url === '/api/payments/claim-received') {
+    const receiver = s.users.find((u) => u.id === body.receiver_id);
+    if (!receiver) throw new Error('Receiver account not found.');
+    const claimed: any[] = [];
+    for (const r of body.receipts || []) {
+      const existing = s.txns.find((t) => t.tx_ref === r.tx_ref);
+      if (existing) {
+        if (existing.payee_id !== receiver.id && existing.payee_vpa === 'ANY_BEARER') {
+          existing.payee_id = receiver.id;
+          existing.payee_vpa = receiver.vpa;
+          existing.payee_name = receiver.full_name;
+          s.savings[receiver.id] = (s.savings[receiver.id] ?? 0) + Number(r.amount);
+        }
+        claimed.push({ tx_ref: r.tx_ref, status: 'Credited', amount: r.amount });
+        continue;
+      }
+      const payer = s.users.find((u) => u.vpa === r.payer_vpa);
+      if (payer) {
+        s.vaults[payer.id] = Math.max(0, (s.vaults[payer.id] ?? 0) - Number(r.amount));
+      }
+      s.savings[receiver.id] = (s.savings[receiver.id] ?? 0) + Number(r.amount);
+      s.txns.unshift({
+        tx_ref: r.tx_ref,
+        idempotency_key: `CLAIM-${r.tx_ref}`,
+        payer_id: payer?.id || null,
+        payee_id: receiver.id,
+        payer_vpa: r.payer_vpa,
+        payee_vpa: receiver.vpa,
+        payee_name: receiver.full_name,
+        amount: Number(r.amount),
+        fee_mdr: 0,
+        mode: 'OFFLINE_QR',
+        status: 'Successful',
+        npci_response_code: '00',
+        note: r.note || 'Offline Bearer QR Claimed',
+        created_at: r.created_offline_at || new Date().toISOString(),
+      });
+      claimed.push({ tx_ref: r.tx_ref, status: 'Credited', amount: r.amount });
+    }
+    saveState(s);
+    return { credited_count: claimed.length, claimed };
+  }
   if (url.startsWith('/api/payments/history/')) {
     const uid = Number(url.split('/').pop()?.split('?')[0]);
     return s.txns.filter((t) => t.payer_id === uid || t.payee_id === uid);

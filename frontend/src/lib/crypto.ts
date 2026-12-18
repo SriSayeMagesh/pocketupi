@@ -87,6 +87,44 @@ export async function verifyOfflineSignature(
   }
 }
 
+export const P256_SPKI_PREFIX = 'MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE';
+
+export function compressSpki(spkiB64: string): string {
+  return spkiB64.startsWith(P256_SPKI_PREFIX) ? spkiB64.slice(P256_SPKI_PREFIX.length) : spkiB64;
+}
+
+export function decompressSpki(compactOrFull: string): string {
+  return compactOrFull.startsWith(P256_SPKI_PREFIX) ? compactOrFull : `${P256_SPKI_PREFIX}${compactOrFull}`;
+}
+
+export function encodeCompactBearerQr(params: {
+  tx_ref: string;
+  payer_vpa: string;
+  payee_vpa: string;
+  amount: number;
+  counter: number;
+  nonce: string;
+  created_offline_at: string;
+  prev_hash: string;
+  signature_b64: string;
+  public_key_spki: string;
+}): string {
+  const pkShort = compressSpki(params.public_key_spki);
+  return [
+    'P2',
+    params.tx_ref,
+    params.payer_vpa,
+    params.payee_vpa,
+    params.amount.toFixed(2),
+    String(params.counter),
+    params.nonce,
+    params.created_offline_at,
+    params.prev_hash,
+    params.signature_b64,
+    pkShort,
+  ].join('|');
+}
+
 export function speakSoundbox(text: string): void {
   if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
     try {

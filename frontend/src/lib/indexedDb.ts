@@ -123,6 +123,13 @@ export async function saveMerchantOfflineReceipt(receipt: OfflineVoucherRecord):
   await idbPut('merchant_receipts', receipt);
 }
 
+export async function getMerchantOfflineReceipts(receiverVpa?: string): Promise<OfflineVoucherRecord[]> {
+  const all = await idbGetAll<OfflineVoucherRecord>('merchant_receipts');
+  return all
+    .filter((r) => (receiverVpa ? r.payee_vpa === receiverVpa || r.payee_vpa === 'ANY_BEARER' : true))
+    .sort((a, b) => b.created_offline_at.localeCompare(a.created_offline_at));
+}
+
 export async function cacheUserProfile(user: UserProfile): Promise<void> {
   await idbPut('kv_cache', { key: `user_mobile_${user.mobile}`, value: user });
   await idbPut('kv_cache', { key: 'last_active_mobile', value: user.mobile });

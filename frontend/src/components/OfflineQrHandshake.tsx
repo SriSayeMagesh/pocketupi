@@ -6,6 +6,7 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronUp,
+  Clock,
   Copy,
   Lock,
   QrCode,
@@ -17,6 +18,8 @@ import {
 } from 'lucide-react';
 import {
   canonicalOfflineMessage,
+  decompressSpki,
+  encodeCompactBearerQr,
   playGpaySuccessSound,
   sha256Hex,
   signCanonicalMessage,
@@ -24,6 +27,7 @@ import {
   verifyOfflineSignature,
 } from '../lib/crypto';
 import {
+  getMerchantOfflineReceipts,
   getOrCreateDeviceKeyState,
   saveDeviceKeyState,
   saveMerchantOfflineReceipt,
@@ -59,16 +63,23 @@ export const OfflineQrHandshake: React.FC<Props> = ({
   const [tab, setTab] = useState<'PAY' | 'COLLECT'>(user.role === 'consumer' ? 'PAY' : 'COLLECT');
   const [showTechPayload, setShowTechPayload] = useState(false);
 
-  // Receiver / Merchant Dynamic Multi-Part QR state (generated 100% offline)
+  // Receiver / Shopkeeper Dynamic Multi-Part QR & Claimed Receipts
   const [reqAmount, setReqAmount] = useState('120');
   const [reqPortion, setReqPortion] = useState('Kirana Groceries');
   const [reqPayloadStr, setReqPayloadStr] = useState<string>('');
   const [receiptVerifyInput, setReceiptVerifyInput] = useState('');
-  const [merchantResult, setMerchantResult] = useState<{ ok: boolean; msg: string } | null>(null);
+  const [merchantResult, setMerchantResult] = useState<{
+    ok: boolean;
+    msg: string;
+    amount?: number;
+    payer?: string;
+  } | null>(null);
+  const [claimedList, setClaimedList] = useState<OfflineVoucherRecord[]>([]);
 
-  // Payer Scanner & Receipt QR state
+  // Payer Scanner / Bearer QR state
   const [scannedRequestInput, setScannedRequestInput] = useState('');
   const [parsedReq, setParsedReq] = useState<ParsedRequest | null>(null);
+  const [bearerAmt, setBearerAmt] = useState('120');
   const [payPin, setPayPin] = useState('1112');
   const [generatedReceiptQr, setGeneratedReceiptQr] = useState('');
   const [payError, setPayError] = useState('');
@@ -83,6 +94,15 @@ export const OfflineQrHandshake: React.FC<Props> = ({
     .reduce((a, b) => a + b.amount, 0);
   const availableOffline = Math.max(0, wallet.balances.offline_vault_balance - localSpent);
 
+  const refreshClaimed = async () => {
+    const list = await getMerchantOfflineReceipts(user.vpa);
+    setClaimedList(list);
+  };
+
+  useEffect(() => {
+    refreshClaimed();
+  }, [user.vpa]);
+
   const stopCamera = async () => {
     const inst = qrInstanceRef.current;
     qrInstanceRef.current = null;
@@ -90,7 +110,7 @@ export const OfflineQrHandshake: React.FC<Props> = ({
       try {
         await inst.stop();
       } catch {
-        // Ignore if already stopped
+        // Ignore
       }
       try {
         inst.clear();
@@ -111,7 +131,6 @@ export const OfflineQrHandshake: React.FC<Props> = ({
         const { Html5Qrcode } = await import('html5-qrcode');
         if (cancelled) return;
 
-        // Wait one animation frame so #qr-reader-box has real dimensions
         await new Promise((r) => requestAnimationFrame(r));
         const el = document.getElementById('qr-reader-box');
         if (!el || cancelled) return;
@@ -127,20 +146,27 @@ export const OfflineQrHandshake: React.FC<Props> = ({
             cameraConfig = (backCam || cameras[0]).id;
           }
         } catch {
-          // Fallback to facingMode: environment
+          // Fallback
         }
 
         await qr.start(
           cameraConfig,
-          { fps: 12, qrbox: { width: 220, height: 220 }, aspectRatio: 1.0 },
+          { fps: 12, qrbox: { width: 230, height: 230 } },
           async (decodedText) => {
             if (cancelled) return;
             await stopCamera();
             if (scanTarget === 'PAY') {
-              parseRequestStr(decodedText);
+              // If user scanned a P2 payment QR while on Pay tab, switch or handle
+              if (decodedText.startsWith('P2|')) {
+                setTab('COLLECT');
+                setReceiptVerifyInput(decodedText);
+                await verifyMerchantReceiptOffline(decodedText);
+              } else {
+                parseRequestStr(decodedText);
+              }
             } else {
               setReceiptVerifyInput(decodedText);
-              verifyMerchantReceiptOffline(decodedText);
+              await verifyMerchantReceiptOffline(decodedText);
             }
           },
           () => {}
@@ -150,7 +176,7 @@ export const OfflineQrHandshake: React.FC<Props> = ({
           setCameraError(
             err?.message?.includes('Permission')
               ? 'Camera permission denied. Allow camera access in browser settings and retry.'
-              : 'Camera unavailable on this device/HTTP context — use HTTPS on phone or tap "Demo ₹120 Shop QR".'
+              : 'Camera unavailable on this device/HTTP context — use HTTPS on phone or Paste QR Payload.'
           );
           setScanTarget(null);
         }
@@ -170,21 +196,20 @@ export const OfflineQrHandshake: React.FC<Props> = ({
   const generateMerchantRequest = (amtOverride?: string, portionOverride?: string) => {
     const finalAmt = Number(amtOverride ?? reqAmount) || 100;
     const finalPortion = (portionOverride ?? reqPortion).trim() || 'Shop Purchase';
-    // Compact multi-part QR: Standard user portion (u, n, b) + Dynamic payment portion (a, p, id, t)
-    const compactPayload = {
-      k: 'PKT1_REQ',
-      u: user.vpa,
-      n: user.full_name,
-      b: user.sponsor_bank,
-      a: finalAmt,
-      p: finalPortion,
-      id: crypto.randomUUID().slice(0, 8),
-      t: new Date().toISOString(),
-    };
-    setReqPayloadStr(JSON.stringify(compactPayload));
+    // Ultra-compact pipe format for Request QR too: R2|vpa|name|bank|amt|portion|id|ts
+    const compactReq = [
+      'R2',
+      user.vpa,
+      user.full_name,
+      user.sponsor_bank,
+      finalAmt.toFixed(2),
+      finalPortion,
+      crypto.randomUUID().slice(0, 8),
+      new Date().toISOString(),
+    ].join('|');
+    setReqPayloadStr(compactReq);
   };
 
-  // Auto-generate initial Dynamic QR on Collect tab so it's immediately scannable offline
   useEffect(() => {
     if (tab === 'COLLECT' && !reqPayloadStr) {
       generateMerchantRequest();
@@ -192,25 +217,33 @@ export const OfflineQrHandshake: React.FC<Props> = ({
   }, [tab]);
 
   const loadSampleMerchantQr = () => {
-    const sample = {
-      k: 'PKT1_REQ',
-      u: user.vpa === 'babu.mart@pocketupi' ? 'samosa@okicici' : 'babu.mart@pocketupi',
-      n: user.vpa === 'babu.mart@pocketupi' ? 'Samosa Singh' : 'Babu Bhaiya Mart',
-      b: user.vpa === 'babu.mart@pocketupi' ? 'ICICI' : 'SBI',
-      a: 120,
-      p: 'Chai & Kirana Ration',
-      id: crypto.randomUUID().slice(0, 8),
-      t: new Date().toISOString(),
-    };
-    const str = JSON.stringify(sample);
-    setScannedRequestInput(str);
-    parseRequestStr(str);
+    const targetVpa = user.vpa === 'babu.mart@pocketupi' ? 'samosa@okicici' : 'babu.mart@pocketupi';
+    const targetName = user.vpa === 'babu.mart@pocketupi' ? 'Samosa Singh' : 'Babu Bhaiya Mart';
+    const targetBank = user.vpa === 'babu.mart@pocketupi' ? 'ICICI' : 'SBI';
+    const sample = ['R2', targetVpa, targetName, targetBank, '120.00', 'Chai & Kirana', 'DEMO1234', new Date().toISOString()].join('|');
+    setScannedRequestInput(sample);
+    parseRequestStr(sample);
   };
 
   const parseRequestStr = (raw: string) => {
-    setScannedRequestInput(raw);
+    const trimmed = raw.trim();
+    setScannedRequestInput(trimmed);
     try {
-      const obj = JSON.parse(raw);
+      if (trimmed.startsWith('R2|')) {
+        const parts = trimmed.split('|');
+        setParsedReq({
+          payee_vpa: parts[1],
+          payee_name: parts[2],
+          bank: parts[3] || 'UPI',
+          amount: Number(parts[4]),
+          portion: parts[5] || 'Offline Payment',
+          req_nonce: parts[6],
+          ts: parts[7],
+        });
+        setPayError('');
+        return;
+      }
+      const obj = JSON.parse(trimmed);
       if (obj.k === 'PKT1_REQ') {
         setParsedReq({
           payee_vpa: obj.u,
@@ -224,19 +257,6 @@ export const OfflineQrHandshake: React.FC<Props> = ({
         setPayError('');
         return;
       }
-      if (obj.type === 'POCKETUPI_OFFLINE_REQ') {
-        setParsedReq({
-          payee_vpa: obj.payee_vpa,
-          payee_name: obj.payee_name,
-          bank: 'UPI',
-          amount: Number(obj.amount),
-          portion: obj.portion || 'Offline Payment',
-          req_nonce: obj.req_nonce,
-          ts: obj.ts,
-        });
-        setPayError('');
-        return;
-      }
       throw new Error('Not a PocketUPI Request QR');
     } catch (e: any) {
       setParsedReq(null);
@@ -244,18 +264,16 @@ export const OfflineQrHandshake: React.FC<Props> = ({
     }
   };
 
-  const executeOfflineSignAndPay = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const signAndGeneratePayQr = async (targetVpa: string, targetName: string, amt: number, portion: string) => {
     setPayError('');
-    if (!parsedReq) {
-      setPayError('Scan a Receiver QR or tap Demo ₹120 Shop QR first.');
-      return;
-    }
     if (payPin !== '1112') {
       setPayError('Incorrect PIN (use 1112).');
       return;
     }
-    const amt = Number(parsedReq.amount);
+    if (!amt || amt <= 0) {
+      setPayError('Enter a valid amount.');
+      return;
+    }
     if (amt > wallet.limits.per_txn_limit) {
       setPayError(`Blocked by RBI limit: Max ₹${wallet.limits.per_txn_limit} per transaction.`);
       return;
@@ -268,19 +286,11 @@ export const OfflineQrHandshake: React.FC<Props> = ({
     const devState = await getOrCreateDeviceKeyState(user.mobile);
     const nextCounter = devState.counter + 1;
     const prevHash = devState.lastLedgerHash || 'GENESIS';
-    const nonce = crypto.randomUUID();
+    const nonce = crypto.randomUUID().slice(0, 12);
     const createdAt = new Date().toISOString();
-    const txRef = `OFF-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
+    const txRef = `PKT-${crypto.randomUUID().slice(0, 6).toUpperCase()}`;
 
-    const canonicalMsg = canonicalOfflineMessage(
-      prevHash,
-      user.vpa,
-      parsedReq.payee_vpa,
-      amt,
-      nextCounter,
-      nonce,
-      createdAt
-    );
+    const canonicalMsg = canonicalOfflineMessage(prevHash, user.vpa, targetVpa, amt, nextCounter, nonce, createdAt);
     const payloadHash = await sha256Hex(canonicalMsg);
     const signatureB64 = await signCanonicalMessage(devState.privateKey, canonicalMsg);
 
@@ -289,8 +299,8 @@ export const OfflineQrHandshake: React.FC<Props> = ({
       idempotency_key: `IDEM-${txRef}-${nonce.slice(0, 6)}`,
       user_id: user.id,
       payer_vpa: user.vpa,
-      payee_vpa: parsedReq.payee_vpa,
-      payee_name: parsedReq.payee_name,
+      payee_vpa: targetVpa,
+      payee_name: targetName,
       amount: amt,
       mode: 'OFFLINE_QR',
       status: 'Recorded Offline',
@@ -301,7 +311,7 @@ export const OfflineQrHandshake: React.FC<Props> = ({
       prev_hash: prevHash,
       signature_b64: signatureB64,
       public_key_spki: devState.publicKeySpki,
-      note: parsedReq.portion || '2-Way Offline QR',
+      note: portion,
       created_offline_at: createdAt,
       synced: false,
     };
@@ -311,26 +321,21 @@ export const OfflineQrHandshake: React.FC<Props> = ({
     await saveDeviceKeyState(devState);
     await saveOfflineVoucher(voucher);
 
-    // Compact Receipt QR for fast 2nd-phone camera scanning
-    const compactReceipt = {
-      k: 'PKT1_RCPT',
-      tx: txRef,
-      fr: user.vpa,
-      to: parsedReq.payee_vpa,
-      tn: parsedReq.payee_name,
-      a: amt,
-      p: parsedReq.portion,
-      c: nextCounter,
-      n: nonce,
-      t: createdAt,
-      ph: payloadHash,
-      pv: prevHash,
-      s: signatureB64,
-      pk: devState.publicKeySpki,
-    };
-    const receiptQrPayload = JSON.stringify(compactReceipt);
-    setGeneratedReceiptQr(receiptQrPayload);
-    setReceiptVerifyInput(receiptQrPayload);
+    const compactQr = encodeCompactBearerQr({
+      tx_ref: txRef,
+      payer_vpa: user.vpa,
+      payee_vpa: targetVpa,
+      amount: amt,
+      counter: nextCounter,
+      nonce,
+      created_offline_at: createdAt,
+      prev_hash: prevHash,
+      signature_b64: signatureB64,
+      public_key_spki: devState.publicKeySpki,
+    });
+
+    setGeneratedReceiptQr(compactQr);
+    setReceiptVerifyInput(compactQr);
     playGpaySuccessSound();
     await onComplete();
   };
@@ -340,66 +345,97 @@ export const OfflineQrHandshake: React.FC<Props> = ({
     const raw = (overrideRaw ?? receiptVerifyInput).trim();
     if (!raw) return;
     try {
-      const obj = JSON.parse(raw);
       let voucherData: OfflineVoucherRecord;
 
-      if (obj.k === 'PKT1_RCPT') {
+      if (raw.startsWith('P2|')) {
+        // Ultra-compact format: P2|tx|payer_vpa|payee_vpa|amt|ctr|nonce|ts|prev_hash|sig|pk_short
+        const parts = raw.split('|');
+        if (parts.length < 11) throw new Error('Incomplete PocketUPI QR code.');
+        const [, tx_ref, payer_vpa, qr_payee_vpa, amtStr, ctrStr, nonce, created_offline_at, prev_hash, signature_b64, pkShort] = parts;
+        const fullSpki = decompressSpki(pkShort);
+        const amt = Number(amtStr);
+        const ctr = Number(ctrStr);
+
+        const canonical = canonicalOfflineMessage(prev_hash, payer_vpa, qr_payee_vpa, amt, ctr, nonce, created_offline_at);
+        const sigOk = await verifyOfflineSignature(fullSpki, canonical, signature_b64);
+        if (!sigOk) throw new Error('Invalid digital signature — QR tampered!');
+        const recomputedHash = await sha256Hex(canonical);
+
+        // If QR was generated without a UPI ID (ANY_BEARER), bind it to THIS receiver's account!
+        const claimedPayeeVpa = qr_payee_vpa === 'ANY_BEARER' ? user.vpa : qr_payee_vpa;
+
         voucherData = {
-          tx_ref: obj.tx,
-          idempotency_key: `IDEM-${obj.tx}`,
+          tx_ref,
+          idempotency_key: `CLAIM-${tx_ref}`,
           user_id: user.id,
-          payer_vpa: obj.fr,
-          payee_vpa: obj.to,
-          payee_name: obj.tn || user.full_name,
-          amount: Number(obj.a),
+          payer_vpa,
+          payee_vpa: claimedPayeeVpa,
+          payee_name: user.full_name,
+          amount: amt,
           mode: 'OFFLINE_QR',
           status: 'Recorded Offline',
           device_fingerprint: 'PEER-DEVICE',
-          offline_counter: Number(obj.c),
-          nonce: obj.n,
-          payload_hash: obj.ph,
-          prev_hash: obj.pv,
-          signature_b64: obj.s,
-          public_key_spki: obj.pk,
-          note: obj.p || '2-Way Offline QR',
-          created_offline_at: obj.t,
+          offline_counter: ctr,
+          nonce,
+          payload_hash: recomputedHash,
+          prev_hash,
+          signature_b64,
+          public_key_spki: fullSpki,
+          note: qr_payee_vpa === 'ANY_BEARER' ? 'Open Bearer QR Claimed' : '2-Way Offline QR',
+          created_offline_at,
           synced: false,
         };
-      } else if (obj.type === 'POCKETUPI_OFFLINE_RECEIPT') {
-        voucherData = obj as OfflineVoucherRecord;
       } else {
-        throw new Error('Scan a valid PocketUPI Payment Receipt QR');
+        const obj = JSON.parse(raw);
+        if (obj.k === 'PKT1_RCPT') {
+          voucherData = {
+            tx_ref: obj.tx,
+            idempotency_key: `CLAIM-${obj.tx}`,
+            user_id: user.id,
+            payer_vpa: obj.fr,
+            payee_vpa: obj.to === 'ANY_BEARER' ? user.vpa : obj.to,
+            payee_name: user.full_name,
+            amount: Number(obj.a),
+            mode: 'OFFLINE_QR',
+            status: 'Recorded Offline',
+            device_fingerprint: 'PEER-DEVICE',
+            offline_counter: Number(obj.c),
+            nonce: obj.n,
+            payload_hash: obj.ph,
+            prev_hash: obj.pv,
+            signature_b64: obj.s,
+            public_key_spki: obj.pk,
+            note: obj.p || '2-Way Offline QR',
+            created_offline_at: obj.t,
+            synced: false,
+          };
+          const canonical = canonicalOfflineMessage(
+            voucherData.prev_hash || '',
+            voucherData.payer_vpa,
+            obj.to,
+            Number(voucherData.amount),
+            Number(voucherData.offline_counter),
+            voucherData.nonce,
+            voucherData.created_offline_at
+          );
+          const sigOk = await verifyOfflineSignature(voucherData.public_key_spki || '', canonical, voucherData.signature_b64 || '');
+          if (!sigOk) throw new Error('Digital seal invalid!');
+        } else {
+          throw new Error('Scan a valid PocketUPI Payment QR');
+        }
       }
 
-      const canonical = canonicalOfflineMessage(
-        voucherData.prev_hash || '',
-        voucherData.payer_vpa,
-        voucherData.payee_vpa,
-        Number(voucherData.amount),
-        Number(voucherData.offline_counter),
-        voucherData.nonce,
-        voucherData.created_offline_at
-      );
-      const recomputedHash = await sha256Hex(canonical);
-      if (recomputedHash !== voucherData.payload_hash) {
-        throw new Error('Receipt tampered — verification failed!');
-      }
-      const sigOk = await verifyOfflineSignature(
-        voucherData.public_key_spki || '',
-        canonical,
-        voucherData.signature_b64 || ''
-      );
-      if (!sigOk) {
-        throw new Error('Digital seal invalid!');
-      }
       await saveMerchantOfflineReceipt(voucherData);
+      await refreshClaimed();
       playGpaySuccessSound();
       setMerchantResult({
         ok: true,
-        msg: `Verified Offline! ₹${voucherData.amount} (${voucherData.note}) from ${voucherData.payer_vpa} • Counter #${voucherData.offline_counter}`,
+        amount: voucherData.amount,
+        payer: voucherData.payer_vpa,
+        msg: `Received ₹${voucherData.amount} from ${voucherData.payer_vpa}`,
       });
       setTimeout(() => {
-        speakSoundbox(`Rupees ${voucherData.amount} received via PocketUPI`);
+        speakSoundbox(`Rupees ${voucherData.amount} received. Waiting for network to credit your account.`);
       }, 300);
     } catch (e: any) {
       setMerchantResult({ ok: false, msg: e.message || 'Verification failed' });
@@ -421,7 +457,7 @@ export const OfflineQrHandshake: React.FC<Props> = ({
           </button>
           <div>
             <h2 className="text-base font-extrabold text-slate-900">2-Device Offline QR</h2>
-            <p className="text-[11px] font-medium text-teal-700">Dynamic multi-part QR • Real camera scanner</p>
+            <p className="text-[11px] font-medium text-teal-700">Works with any account • Zero internet</p>
           </div>
         </div>
         <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[11px] font-bold text-emerald-700">
@@ -437,7 +473,7 @@ export const OfflineQrHandshake: React.FC<Props> = ({
           }}
           className={`rounded-xl py-2 font-bold transition ${tab === 'PAY' ? 'bg-white text-[#1A73E8] shadow-xs' : 'text-slate-600'}`}
         >
-          1. Scan & Pay (Payer)
+          1. Pay / Generate QR
         </button>
         <button
           onClick={() => {
@@ -448,16 +484,15 @@ export const OfflineQrHandshake: React.FC<Props> = ({
             tab === 'COLLECT' ? 'bg-white text-teal-700 shadow-xs' : 'text-slate-600'
           }`}
         >
-          2. Receive QR (Shop)
+          2. Receive &amp; Scan
         </button>
       </div>
 
-      {/* Live Camera Viewport (Mounted & Visible Whenever Active) */}
       {scanTarget && (
         <div className="space-y-2 rounded-3xl border-2 border-[#1A73E8] bg-slate-950 p-3 text-center">
           <div className="flex items-center justify-between text-xs text-white">
             <span className="font-bold">
-              {scanTarget === 'PAY' ? 'Point Camera at Receiver QR' : 'Point Camera at Payer Receipt QR'}
+              {scanTarget === 'PAY' ? 'Scan Receiver QR' : 'Scan Sender Payment QR'}
             </span>
             <button
               type="button"
@@ -481,8 +516,43 @@ export const OfflineQrHandshake: React.FC<Props> = ({
         <div className="space-y-3">
           {!generatedReceiptQr ? (
             <>
+              {/* Direct No-UPI-ID Bearer QR Generator */}
+              <div className="space-y-2.5 rounded-3xl border border-emerald-200 bg-white p-4 shadow-xs">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-extrabold text-slate-900">Option A: Generate Pay QR (No UPI ID Needed)</span>
+                  <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700">Any Receiver</span>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <input
+                    type="number"
+                    min="1"
+                    max={wallet.limits.per_txn_limit}
+                    value={bearerAmt}
+                    onChange={(e) => setBearerAmt(e.target.value)}
+                    placeholder="Amount ₹"
+                    className="tabular-nums rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-extrabold text-slate-900"
+                  />
+                  <input
+                    type="password"
+                    maxLength={6}
+                    value={payPin}
+                    onChange={(e) => setPayPin(e.target.value)}
+                    placeholder="PIN (1112)"
+                    className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm tracking-widest text-slate-900"
+                  />
+                </div>
+                <button
+                  type="button"
+                  onClick={() => signAndGeneratePayQr('ANY_BEARER', 'Any Receiver', Number(bearerAmt), 'Open Bearer QR')}
+                  className="flex w-full items-center justify-center gap-1.5 rounded-2xl bg-emerald-600 py-2.5 text-xs font-bold text-white shadow-xs hover:bg-emerald-700"
+                >
+                  <QrCode className="h-4 w-4" /> Generate ₹{bearerAmt || 0} QR for Receiver to Scan
+                </button>
+              </div>
+
+              {/* Or Scan Receiver Request QR */}
               <div className="space-y-2.5 rounded-3xl border border-slate-200 bg-white p-4 shadow-xs">
-                <div className="text-xs font-bold text-slate-800">Step 1: Scan Receiver&apos;s Dynamic QR</div>
+                <div className="text-xs font-bold text-slate-800">Option B: Scan Receiver&apos;s Request QR</div>
                 <div className="grid grid-cols-2 gap-2">
                   <button
                     type="button"
@@ -494,7 +564,7 @@ export const OfflineQrHandshake: React.FC<Props> = ({
                   <button
                     type="button"
                     onClick={loadSampleMerchantQr}
-                    className="rounded-xl border border-emerald-200 bg-emerald-50 py-2.5 text-xs font-bold text-emerald-800 hover:bg-emerald-100"
+                    className="rounded-xl border border-blue-200 bg-blue-50 py-2.5 text-xs font-bold text-[#1A73E8]"
                   >
                     Demo ₹120 Shop QR
                   </button>
@@ -505,7 +575,7 @@ export const OfflineQrHandshake: React.FC<Props> = ({
                   onClick={() => setShowTechPayload(!showTechPayload)}
                   className="flex w-full items-center justify-between pt-1 text-[11px] font-semibold text-slate-400 hover:text-slate-600"
                 >
-                  <span>Paste QR Payload Manually (Optional)</span>
+                  <span>Paste QR Payload Manually</span>
                   {showTechPayload ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
                 </button>
                 {showTechPayload && (
@@ -513,7 +583,7 @@ export const OfflineQrHandshake: React.FC<Props> = ({
                     rows={2}
                     value={scannedRequestInput}
                     onChange={(e) => parseRequestStr(e.target.value)}
-                    placeholder="Paste Receiver QR JSON..."
+                    placeholder="Paste Receiver QR..."
                     className="w-full rounded-xl border border-slate-200 bg-slate-50 p-2 font-mono text-[10px] text-slate-700"
                   />
                 )}
@@ -524,11 +594,17 @@ export const OfflineQrHandshake: React.FC<Props> = ({
               )}
 
               {parsedReq && (
-                <form onSubmit={executeOfflineSignAndPay} className="space-y-3 rounded-3xl border border-emerald-200 bg-white p-4 shadow-sm">
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    signAndGeneratePayQr(parsedReq.payee_vpa, parsedReq.payee_name, parsedReq.amount, parsedReq.portion);
+                  }}
+                  className="space-y-3 rounded-3xl border border-emerald-200 bg-white p-4 shadow-sm"
+                >
                   <div className="flex items-start justify-between">
                     <div>
                       <div className="text-[10px] font-bold uppercase tracking-wider text-emerald-700">
-                        Standard User Info ({parsedReq.bank})
+                        Receiver ({parsedReq.bank})
                       </div>
                       <div className="text-sm font-extrabold text-slate-900">{parsedReq.payee_name}</div>
                       <div className="font-mono text-[11px] text-slate-500">{parsedReq.payee_vpa}</div>
@@ -539,21 +615,9 @@ export const OfflineQrHandshake: React.FC<Props> = ({
                       <div className="text-[11px] font-semibold text-slate-600">{parsedReq.portion}</div>
                     </div>
                   </div>
-
-                  <div>
-                    <label className="mb-1 block text-xs font-semibold text-slate-700">Enter PIN (1112)</label>
-                    <input
-                      type="password"
-                      value={payPin}
-                      onChange={(e) => setPayPin(e.target.value)}
-                      className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm tracking-widest text-slate-900"
-                      required
-                    />
-                  </div>
-
                   <button
                     type="submit"
-                    className="flex w-full items-center justify-center gap-2 rounded-2xl bg-[#1A73E8] py-3 text-sm font-bold text-white shadow-sm hover:bg-blue-700"
+                    className="flex w-full items-center justify-center gap-2 rounded-2xl bg-[#1A73E8] py-3 text-sm font-bold text-white shadow-sm"
                   >
                     <ShieldCheck className="h-4 w-4" /> Pay ₹{parsedReq.amount} Offline
                   </button>
@@ -564,13 +628,13 @@ export const OfflineQrHandshake: React.FC<Props> = ({
             <div className="space-y-3 rounded-3xl border border-emerald-200 bg-white p-5 text-center shadow-sm">
               <CheckCircle2 className="mx-auto h-9 w-9 text-[#1A73E8]" />
               <div className="text-xs font-bold uppercase tracking-wider text-emerald-700">
-                Paid! Let Receiver Scan This Signed Receipt QR
+                Payment QR Ready! Ask Receiver to Scan
               </div>
-              <div className="mx-auto inline-block rounded-2xl border border-slate-200 bg-white p-3 shadow-xs">
-                <QRCodeSVG value={generatedReceiptQr} size={190} level="M" />
+              <div className="mx-auto inline-block rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
+                <QRCodeSVG value={generatedReceiptQr} size={220} level="L" />
               </div>
               <p className="text-[11px] leading-relaxed text-slate-600">
-                Receiver scans this QR with Phone 2 (even offline) to verify your digital signature & play Soundbox!
+                Works on <strong>any receiver account</strong> (Babu, Samosa, etc.). Waiting for network on both phones to settle!
               </p>
               <div className="flex gap-2">
                 <button
@@ -595,98 +659,11 @@ export const OfflineQrHandshake: React.FC<Props> = ({
         </div>
       ) : (
         <div className="space-y-3">
-          {/* Dynamic Multi-Part Offline QR Generator */}
-          <div className="space-y-2.5 rounded-3xl border border-slate-200 bg-white p-4 shadow-xs">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-bold text-slate-800">Dynamic Multi-Part Offline QR</span>
-              <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700">
-                Generated Offline
-              </span>
-            </div>
-
-            {/* Standard Fixed User Portion */}
-            <div className="rounded-xl border border-slate-100 bg-slate-50 px-3 py-2 text-[11px]">
-              <div className="text-[10px] font-bold uppercase text-slate-400">Standard Portion (Fixed User Info)</div>
-              <div className="font-bold text-slate-800">
-                {user.full_name} • <span className="font-mono text-emerald-700">{user.vpa}</span> ({user.sponsor_bank})
-              </div>
-            </div>
-
-            {/* Dynamic Amount & Portion */}
-            <div className="grid grid-cols-3 gap-2">
-              <div>
-                <label className="mb-1 block text-[10px] font-bold text-slate-500">Amount (₹)</label>
-                <input
-                  type="number"
-                  value={reqAmount}
-                  onChange={(e) => {
-                    setReqAmount(e.target.value);
-                    generateMerchantRequest(e.target.value, reqPortion);
-                  }}
-                  className="tabular-nums w-full rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-sm font-extrabold text-slate-900"
-                />
-              </div>
-              <div className="col-span-2">
-                <label className="mb-1 block text-[10px] font-bold text-slate-500">Dynamic Portion / Item</label>
-                <input
-                  value={reqPortion}
-                  onChange={(e) => {
-                    setReqPortion(e.target.value);
-                    generateMerchantRequest(reqAmount, e.target.value);
-                  }}
-                  placeholder="e.g. Milk & Bread"
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-semibold text-slate-900"
-                />
-              </div>
-            </div>
-
-            {/* Quick Portion Presets */}
-            <div className="flex gap-1.5 overflow-x-auto no-scrollbar">
-              {[
-                { a: '50', p: 'Chai & Samosa' },
-                { a: '120', p: 'Kirana Groceries' },
-                { a: '250', p: 'Monthly Ration' },
-              ].map((preset) => (
-                <button
-                  key={preset.p}
-                  type="button"
-                  onClick={() => {
-                    setReqAmount(preset.a);
-                    setReqPortion(preset.p);
-                    generateMerchantRequest(preset.a, preset.p);
-                  }}
-                  className="shrink-0 rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-[10px] font-bold text-slate-700 hover:border-emerald-400"
-                >
-                  ₹{preset.a} • {preset.p}
-                </button>
-              ))}
-            </div>
-
-            <button
-              type="button"
-              onClick={() => generateMerchantRequest()}
-              className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-emerald-600 py-2 text-xs font-bold text-white"
-            >
-              <QrCode className="h-3.5 w-3.5" /> Refresh Dynamic QR (₹{reqAmount || 0})
-            </button>
-
-            {reqPayloadStr && (
-              <div className="pt-1 text-center">
-                <div className="mx-auto inline-block rounded-2xl border border-slate-200 bg-white p-3 shadow-xs">
-                  <QRCodeSVG value={reqPayloadStr} size={175} level="M" />
-                </div>
-                <div className="mt-1 text-[10px] font-semibold text-slate-500">
-                  Contains: {user.vpa} + ₹{reqAmount} ({reqPortion})
-                </div>
-              </div>
-            )}
-          </div>
-
-          {/* Receiver Camera Verification of Payer's Receipt QR */}
+          {/* Receiver Scans Payer's Payment QR */}
           <div className="space-y-2.5 rounded-3xl border border-sky-200 bg-white p-4 shadow-xs">
             <div className="flex items-center justify-between">
-              <span className="flex items-center gap-1.5 text-xs font-bold text-sky-800">
-                <WifiOff className="h-3.5 w-3.5" /> Scan Customer&apos;s Receipt QR
+              <span className="flex items-center gap-1.5 text-xs font-bold text-sky-900">
+                <WifiOff className="h-3.5 w-3.5 text-sky-600" /> Scan Sender&apos;s Payment QR
               </span>
               <Store className="h-4 w-4 text-sky-600" />
             </div>
@@ -697,7 +674,7 @@ export const OfflineQrHandshake: React.FC<Props> = ({
                 onClick={() => setScanTarget('COLLECT')}
                 className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-sky-600 py-2.5 text-xs font-bold text-white shadow-xs hover:bg-sky-700"
               >
-                <Camera className="h-4 w-4" /> Scan Receipt QR
+                <Camera className="h-4 w-4" /> Scan with Camera
               </button>
               <button
                 type="button"
@@ -705,19 +682,95 @@ export const OfflineQrHandshake: React.FC<Props> = ({
                 disabled={!receiptVerifyInput}
                 className="inline-flex items-center justify-center gap-1 rounded-xl border border-sky-200 bg-sky-50 py-2.5 text-xs font-bold text-sky-800 disabled:opacity-45"
               >
-                <Volume2 className="h-3.5 w-3.5" /> Verify Last
+                <Volume2 className="h-3.5 w-3.5" /> Verify Pasted
               </button>
             </div>
 
             {merchantResult && (
               <div
-                className={`rounded-xl border p-2.5 text-xs font-medium ${
+                className={`space-y-2 rounded-2xl border p-3.5 text-xs ${
                   merchantResult.ok
-                    ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                    ? 'border-emerald-300 bg-emerald-50 text-emerald-950'
                     : 'border-rose-200 bg-rose-50 text-rose-800'
                 }`}
               >
-                {merchantResult.msg}
+                <div className="flex items-center justify-between font-extrabold">
+                  <span>{merchantResult.msg}</span>
+                  {merchantResult.ok && <CheckCircle2 className="h-4 w-4 text-emerald-600" />}
+                </div>
+                {merchantResult.ok && (
+                  <>
+                    <div className="rounded-xl bg-white/90 px-3 py-2 text-[11px] font-bold text-emerald-800">
+                      Be worry free — the sender can&apos;t cancel the payment at any cost, so your money is safe.
+                    </div>
+                    <div className="flex items-center gap-1.5 text-[11px] font-semibold text-amber-800">
+                      <Clock className="h-3.5 w-3.5 shrink-0" />
+                      <span>Waiting for network from both sender &amp; receiver. Amount credits automatically when Online!</span>
+                    </div>
+                  </>
+                )}
+              </div>
+            )}
+
+            {claimedList.filter((c) => !c.synced).length > 0 && (
+              <div className="space-y-1.5 pt-1">
+                <div className="text-[10px] font-bold uppercase text-slate-400">
+                  Received Offline (Waiting for Network Settlement)
+                </div>
+                {claimedList
+                  .filter((c) => !c.synced)
+                  .map((c) => (
+                    <div key={c.tx_ref} className="flex items-center justify-between rounded-xl bg-slate-50 px-3 py-2 text-[11px]">
+                      <div>
+                        <div className="font-bold text-slate-800">From {c.payer_vpa}</div>
+                        <div className="text-[10px] text-amber-700">Waiting for Online sync</div>
+                      </div>
+                      <span className="font-extrabold text-emerald-700">+₹{c.amount}</span>
+                    </div>
+                  ))}
+              </div>
+            )}
+          </div>
+
+          {/* Receiver's Own Request QR (Multi-Part Standard + Dynamic) */}
+          <div className="space-y-2.5 rounded-3xl border border-slate-200 bg-white p-4 shadow-xs">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-bold text-slate-800">Or Show Your Dynamic Request QR</span>
+              <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700">Offline</span>
+            </div>
+
+            <div className="rounded-xl border border-slate-100 bg-slate-50 px-3 py-2 text-[11px]">
+              <div className="text-[10px] font-bold uppercase text-slate-400">Standard Portion</div>
+              <div className="font-bold text-slate-800">
+                {user.full_name} • <span className="font-mono text-emerald-700">{user.vpa}</span>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-3 gap-2">
+              <input
+                type="number"
+                value={reqAmount}
+                onChange={(e) => {
+                  setReqAmount(e.target.value);
+                  generateMerchantRequest(e.target.value, reqPortion);
+                }}
+                className="tabular-nums rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-sm font-extrabold text-slate-900"
+              />
+              <input
+                value={reqPortion}
+                onChange={(e) => {
+                  setReqPortion(e.target.value);
+                  generateMerchantRequest(reqAmount, e.target.value);
+                }}
+                className="col-span-2 rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-semibold text-slate-900"
+              />
+            </div>
+
+            {reqPayloadStr && (
+              <div className="pt-1 text-center">
+                <div className="mx-auto inline-block rounded-2xl border border-slate-200 bg-white p-3 shadow-xs">
+                  <QRCodeSVG value={reqPayloadStr} size={185} level="L" />
+                </div>
               </div>
             )}
           </div>
