@@ -164,3 +164,7 @@ export async function getCachedDemoUsers(): Promise<DemoUserSummary[]> {
   const row = await idbGet<{ key: string; value: DemoUserSummary[] }>('kv_cache', 'demo_users');
   return row?.value ?? [];
 }
+
+export async function getMerchantReceipts(): Promise<OfflineVoucherRecord[]> {
+  return idbGetAll<OfflineVoucherRecord>('merchant_receipts');
+}

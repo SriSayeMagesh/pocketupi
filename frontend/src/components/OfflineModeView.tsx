@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import { addBlock } from '../lib/chain';
 import { QRCodeSVG } from 'qrcode.react';
 import { CheckCircle2, Lock, QrCode, Send, ShieldCheck, Volume2, WifiOff } from 'lucide-react';
 import {
@@ -22,6 +23,8 @@ interface Props {
   pendingVouchers: OfflineVoucherRecord[];
   onComplete: () => Promise<void>;
   onOpenQrHandshake: () => void;
+  bluetoothOn: boolean;
+  askBluetooth: () => void;
 }
 
 export const OfflineModeView: React.FC<Props> = ({
@@ -32,7 +35,19 @@ export const OfflineModeView: React.FC<Props> = ({
   pendingVouchers,
   onComplete,
   onOpenQrHandshake,
+  bluetoothOn,
+  askBluetooth,
 }) => {
+  const formRef = useRef<HTMLFormElement>(null);
+  const wantsPay = useRef(false);
+  const confirmed = useRef(false);
+  const [confirming, setConfirming] = useState(false);
+  useEffect(() => {
+    if (bluetoothOn && wantsPay.current) {
+      wantsPay.current = false;
+      formRef.current?.requestSubmit();
+    }
+  }, [bluetoothOn]);
   const t = COPY[lang];
   const [payeeUpi, setPayeeUpi] = useState('babu.mart@pocketupi');
   const [amount, setAmount] = useState('120');
@@ -50,6 +65,19 @@ export const OfflineModeView: React.FC<Props> = ({
 
   const handleOfflinePay = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!confirmed.current) {
+      setError('');
+      if (!(Number(amount) > 0)) return setError('Enter an amount above zero.');
+      setConfirming(true);
+      return;
+    }
+    if (!bluetoothOn) {
+      wantsPay.current = true;
+      askBluetooth();
+      return;
+    }
+    confirmed.current = false;
+    setConfirming(false);
     setError('');
     const amt = Number(amount);
     if (!payeeUpi.includes('@')) {
@@ -121,6 +149,7 @@ export const OfflineModeView: React.FC<Props> = ({
     devState.lastLedgerHash = payloadHash;
     await saveDeviceKeyState(devState);
     await saveOfflineVoucher(voucher);
+    await addBlock('ISSUED', { tx_ref: voucher.tx_ref, payer_vpa: voucher.payer_vpa, payee_vpa: voucher.payee_vpa, amount: voucher.amount });
 
     playGpaySuccessSound();
     setTimeout(() => {
@@ -165,6 +194,9 @@ export const OfflineModeView: React.FC<Props> = ({
       {/* Paid Confirmation Screen (GPay Style + Chime) */}
       {paidReceipt ? (
         <div className="space-y-3 rounded-3xl border border-emerald-200 bg-white p-5 text-center shadow-sm">
+          <button type="button" onClick={() => setPaidReceipt(null)} className="block rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-700">
+            ← Back
+          </button>
           <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-[#1A73E8] text-white shadow-md">
             <CheckCircle2 className="h-8 w-8" />
           </div>
@@ -181,7 +213,7 @@ export const OfflineModeView: React.FC<Props> = ({
           </div>
 
           <div className="mx-auto inline-block rounded-2xl border border-slate-200 bg-white p-2.5">
-            <QRCodeSVG value={paidReceipt.qrJson} size={130} />
+            <QRCodeSVG value={paidReceipt.qrJson} size={250} />
           </div>
           <div className="text-[10px] text-slate-500">
             Ref: <span className="font-mono">{paidReceipt.voucher.tx_ref}</span> • Auto-settles when internet returns.
@@ -205,7 +237,7 @@ export const OfflineModeView: React.FC<Props> = ({
           </div>
         </div>
       ) : (
-        <form onSubmit={handleOfflinePay} className="space-y-3 rounded-3xl border border-slate-200 bg-white p-4 shadow-xs">
+        <form ref={formRef} onSubmit={handleOfflinePay} className="space-y-3 rounded-3xl border border-slate-200 bg-white p-4 shadow-xs">
           <div className="flex items-center justify-between">
             <h3 className="text-sm font-extrabold text-slate-900">{t.payViaUpiOffline}</h3>
             <button
@@ -284,12 +316,30 @@ export const OfflineModeView: React.FC<Props> = ({
             className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-900"
           />
 
+          {confirming ? (
+            <div role="alertdialog" className="space-y-2 rounded-2xl border-2 border-amber-400 bg-amber-50 p-3 text-xs text-amber-950">
+              <div className="text-sm font-extrabold">Check before you pay</div>
+              <div>To: <b>{demoUsers.find((u) => u.vpa.toLowerCase() === payeeUpi.trim().toLowerCase())?.full_name || 'Unknown receiver'}</b> ({payeeUpi})</div>
+              <div>Amount: <b>₹{amount}</b></div>
+              <div className="font-semibold">Once paid, this cannot be taken back.</div>
+              <div className="flex gap-2">
+                <button type="button" onClick={() => { setConfirming(false); confirmed.current = false; }} className="flex-1 rounded-xl border border-amber-400 bg-white py-2 font-bold">Go back</button>
+                <button type="button" onClick={() => { confirmed.current = true; formRef.current?.requestSubmit(); }} className="flex-1 rounded-xl bg-[#1A73E8] py-2 font-bold text-white">Yes, pay ₹{amount}</button>
+              </div>
+            </div>
+          ) : (
+            <>
+              <p role="note" className="rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-[11px] font-semibold text-amber-900">
+                ⚠ Once paid, the money cannot be taken back. Check the receiver and the amount twice before you pay.
+              </p>
           <button
             type="submit"
             className="flex w-full items-center justify-center gap-2 rounded-2xl bg-[#1A73E8] py-3 text-sm font-bold text-white shadow-sm hover:bg-blue-700"
           >
             <Send className="h-4 w-4" /> Pay ₹{amount || 0} Offline
           </button>
+            </>
+          )}
 
           <div className="flex items-center justify-center gap-1.5 text-[10px] font-medium text-slate-500">
             <ShieldCheck className="h-3.5 w-3.5 text-emerald-600" /> Signed by device ECDSA key • Zero internet used

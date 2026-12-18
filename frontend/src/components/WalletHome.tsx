@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   AtSign,
   Building2,
@@ -61,6 +61,21 @@ export const WalletHome: React.FC<Props> = ({
   const t = COPY[lang];
   const [searchQuery, setSearchQuery] = useState('');
   const [showAddPocket, setShowAddPocket] = useState(false);
+  const receiver = user.role !== 'consumer';
+  const account = wallet.balances.savings_balance;
+  const prevAccount = useRef({ id: wallet.user_id, bal: account });
+  const [credited, setCredited] = useState(0);
+  useEffect(() => {
+    if (wallet.user_id !== user.id) return; // wallet still belongs to the previous account
+    const prev = prevAccount.current;
+    prevAccount.current = { id: user.id, bal: account };
+    if (receiver && prev.id === user.id && account > prev.bal) {
+      setCredited(account - prev.bal);
+      const t = setTimeout(() => setCredited(0), 8000);
+      return () => clearTimeout(t);
+    }
+    setCredited(0);
+  }, [account, receiver, user.id, wallet.user_id]);
   const [provAmount, setProvAmount] = useState('500');
   const [provPin, setProvPin] = useState('1112');
   const [showBalanceModal, setShowBalanceModal] = useState(false);
@@ -189,10 +204,12 @@ export const WalletHome: React.FC<Props> = ({
 
         <div className="mt-3 flex items-end justify-between">
           <div>
-            <div className="text-[11px] text-blue-100/85">{t.pocketBalance}</div>
+            <div className="text-[11px] text-blue-100/85">{receiver ? `Account balance • ${user.sponsor_bank}` : t.pocketBalance}</div>
             <div className="tabular-nums text-2xl font-extrabold">
-              ₹{effectivePocket.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+              ₹{(receiver ? account : effectivePocket).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
             </div>
+            {receiver && credited > 0 && <div role="status" className="text-[11px] font-bold text-emerald-200">+₹{credited.toLocaleString('en-IN')} received</div>}
+            {receiver && <div className="text-[10px] text-blue-100/80">Offline pocket ₹{effectivePocket.toLocaleString('en-IN')}</div>}
           </div>
           <div className="flex gap-1.5">
             <button

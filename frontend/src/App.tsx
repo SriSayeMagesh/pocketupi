@@ -16,6 +16,7 @@ import {
   Wifi,
   WifiOff,
   X,
+  BluetoothConnected,
 } from 'lucide-react';
 import { AccountSwitchModal } from './components/AccountSwitchModal';
 import { BankLinkStepScreen } from './components/BankLinkStepScreen';
@@ -29,7 +30,9 @@ import { PayOnlineOrQueue } from './components/PayOnlineOrQueue';
 import { SyncAndHistoryView } from './components/SyncAndHistoryView';
 import { UssdModeView } from './components/UssdModeView';
 import { WalletHome } from './components/WalletHome';
-import { DemoGuide, Economics, MoreServices } from './components/Upgrades';
+import { addBlock } from './lib/chain';
+import { getMerchantReceipts, saveMerchantOfflineReceipt } from './lib/indexedDb';
+import { BluetoothPrompt, OfflineChain, QrBasket, DemoGuide, Economics, MoreServices } from './components/Upgrades';
 import { api } from './lib/api';
 import { type Lang } from './lib/i18n';
 import {
@@ -75,6 +78,55 @@ export default function App() {
   const [showTechGuideModal, setShowTechGuideModal] = useState(false);
   const [showProfileMenu, setShowProfileMenu] = useState(false);
   const [showMore, setShowMore] = useState(false);
+  const [bt, setBt] = useState<Record<number, boolean>>({});
+  const [btAsk, setBtAsk] = useState<string | null>(null);
+  const [netMap, setNetMap] = useState<Record<number, NetworkMode>>({});
+  const [tick, setTick] = useState(0);
+  const settling = useRef(false);
+  const netOf = (id: number) => (user && id === user.id ? networkMode : netMap[id] ?? 'ONLINE');
+  const btOn = !!(user && bt[user.id]);
+  const switchTo = async (id: number) => {
+    if (!user || user.id === id) return;
+    const prof = await api.getUser(id);
+    // One batch, so the two accounts never look online by mistake.
+    setNetMap((m) => ({ ...m, [user.id]: networkMode }));
+    setNetworkMode(netMap[id] ?? 'ONLINE');
+    setMobileTab('HOME');
+    setBtAsk(null);
+    await hydrateAccountData(prof);
+  };
+
+  // The bank pays a basket QR only when BOTH payer and receiver are online.
+  useEffect(() => {
+    if (!user || settling.current) return;
+    settling.current = true;
+    (async () => {
+      let done = 0;
+      let credited = 0;
+      let who = '';
+      let bankBal = 0;
+      try {
+        for (const r of (await getMerchantReceipts()).filter((x) => !x.synced)) {
+          const payee = demoUsers.find((u) => u.vpa.toLowerCase() === r.payee_vpa);
+          if (!payee || netOf(r.user_id) !== 'ONLINE' || netOf(payee.id) !== 'ONLINE') continue;
+          const out = (await api.syncBatch(r.user_id, [r])).results[0];
+          await saveMerchantOfflineReceipt({ ...r, status: out.status, synced: true, sync_note: out.sync_note });
+          const mine = (await getOfflineVouchers(r.user_id)).find((v) => v.tx_ref === r.tx_ref);
+          if (mine) await saveOfflineVoucher({ ...mine, status: out.status, synced: true, sync_note: out.sync_note });
+          if (out.status === 'Successful') {
+            await addBlock('SETTLED', { tx_ref: r.tx_ref, payer_vpa: r.payer_vpa, payee_vpa: r.payee_vpa, amount: r.amount });
+            credited += Number(r.amount);
+            who = payee.full_name;
+            bankBal = (await api.getWallet(payee.id)).balances.savings_balance;
+          } else setToast(`Rejected: ${out.sync_note}`);
+          done++;
+        }
+        if (done) { await refreshActiveData(); setTick((t) => t + 1); }
+        if (credited) setToast(`₹${credited} added to ${who}'s account (bank balance ₹${bankBal.toLocaleString('en-IN')}). QR removed from basket.`);
+      } catch { /* retried on the next change */ }
+      settling.current = false;
+    })();
+  }, [networkMode, netMap, user?.id, tick]);
   const [toast, setToast] = useState('');
   const [isSyncing, setIsSyncing] = useState(false);
 
@@ -177,7 +229,7 @@ export default function App() {
       try {
         const activeUser = userRef.current!;
         const freshVouchers = await getOfflineVouchers(activeUser.id);
-        const unsynced = freshVouchers.filter((v) => !v.synced);
+        const unsynced = freshVouchers.filter((v) => !v.synced && !(v as any).beamed);
         if (unsynced.length > 0) {
           const res = await api.syncBatch(activeUser.id, unsynced);
           const map = new Map<string, any>(res.results.map((r: any) => [r.tx_ref, r]));
@@ -216,6 +268,15 @@ export default function App() {
     };
   }, []);
 
+  // The phone's own Back button returns to Home instead of leaving the app.
+  useEffect(() => {
+    if (mobileTab === 'HOME') return;
+    window.history.pushState({ tab: mobileTab }, '');
+    const goHome = () => setMobileTab('HOME');
+    window.addEventListener('popstate', goHome);
+    return () => window.removeEventListener('popstate', goHome);
+  }, [mobileTab]);
+
   const switchNetworkMode = (mode: NetworkMode) => {
     setNetworkMode(mode);
     if (mode === 'CELLULAR_USSD') {
@@ -238,14 +299,32 @@ export default function App() {
   };
 
   return (
-    <div className="flex min-h-[100dvh] items-center justify-center bg-[#E9EEF5] text-slate-900 md:p-4">
+    <div className="flex min-h-[100dvh] flex-col items-center justify-center bg-[#E9EEF5] text-slate-900 md:p-4">
+      {authStage === 'APP' && user && (
+        <nav aria-label="Switch account" className="order-first flex w-full max-w-[412px] gap-2 px-2 py-2 text-xs font-extrabold">
+          {demoUsers.map((u) => (
+            <button
+              key={u.id}
+              type="button"
+              onClick={() => switchTo(u.id)}
+              className={`flex-1 rounded-full border-2 px-2 py-1.5 ${u.id === user.id ? 'border-[#c9a24b] bg-white text-slate-900' : 'border-white/40 bg-white/20 text-white'}`}
+            >
+              {u.full_name.split(' ')[0]}
+              {u.vpa === 'babu.mart@pocketupi' ? ' (Receiver)' : u.vpa === 'chintu@pocketbank' ? ' (Payer)' : ''}
+            </button>
+          ))}
+        </nav>
+      )}
       {/* Direct Phone-Only App Container (Full-bleed on real phones, sleek phone bezel on desktop) */}
       <div className="relative flex min-h-[100dvh] w-full flex-col bg-[#F7F9FC] md:h-[810px] md:min-h-0 md:max-w-[412px] md:overflow-hidden md:rounded-[3rem] md:border-[7px] md:border-slate-900 md:shadow-2xl">
+        {btAsk && <BluetoothPrompt kind={btAsk} onClose={() => setBtAsk(null)} onOn={() => { if (user) setBt({ ...bt, [user.id]: true }); setBtAsk(null); }} />}
+        {btOn && <BluetoothConnected aria-label="Bluetooth on" className="absolute right-1 top-0.5 z-30 h-3 w-3 text-[#1A73E8] md:hidden" />}
         {/* Desktop Phone Notch Status Bar */}
         <div className="hidden items-center justify-between bg-white px-6 pt-2.5 pb-1 text-[11px] font-semibold text-slate-800 md:flex">
           <span>9:41</span>
           <div className="flex items-center gap-1.5">
             <div className="h-4 w-20 rounded-full bg-slate-900" />
+            {btOn && <BluetoothConnected aria-label="Bluetooth on" className="h-3 w-3 text-[#1A73E8]" />}
             {isSyncing && <RefreshCw className="h-3 w-3 animate-spin text-[#1A73E8]" />}
           </div>
           <span
@@ -330,8 +409,26 @@ export default function App() {
 
         {/* Main Phone Viewport */}
         <div className="flex-1 overflow-y-auto px-4 pt-3 no-scrollbar">
+          {user && ['SYNC', 'HISTORY'].includes(mobileTab) && <OfflineChain user={user} />}
           {wallet && ['SYNC', 'HISTORY', 'MONITOR'].includes(mobileTab) && (
             <Economics wallet={wallet} history={history} vouchers={pendingVouchers} users={demoUsers} />
+          )}
+          {user && mobileTab === 'HOME' && networkMode !== 'CELLULAR_USSD' && (
+            <QrBasket
+              key={`basket-${user.id}`}
+              tick={tick}
+              onAdded={() => setTick((t) => t + 1)}
+              bluetoothOn={btOn}
+              btOf={(id) => !!bt[id]}
+              askBluetooth={() => setBtAsk('receive')}
+              user={user}
+              onPay={() => (networkMode === 'ONLINE' ? setMobileTab('PAY') : document.querySelector('input[type="password"]')?.scrollIntoView({ behavior: 'smooth', block: 'center' }))}
+            />
+          )}
+          {mobileTab === 'PAY' && (
+            <button type="button" onClick={() => setMobileTab('HOME')} className="mb-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-700">
+              ← Back
+            </button>
           )}
           {mobileTab === 'MONITOR' ? (
             <ComplianceMonitor
@@ -371,6 +468,9 @@ export default function App() {
             <div className="flex h-full items-center justify-center text-xs text-slate-500">Loading wallet...</div>
           ) : mobileTab === 'HOME' && networkMode === 'OFFLINE' ? (
             <OfflineModeView
+              key={`offline-${user.id}`}
+              bluetoothOn={btOn}
+              askBluetooth={() => setBtAsk('send')}
               user={user}
               wallet={wallet}
               demoUsers={demoUsers}

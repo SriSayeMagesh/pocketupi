@@ -58,7 +58,7 @@ export const SyncAndHistoryView: React.FC<Props> = ({
   const [disputeText, setDisputeText] = useState('');
   const [disputeMsg, setDisputeMsg] = useState('');
 
-  const unsynced = pendingVouchers.filter((v) => !v.synced);
+  const unsynced = pendingVouchers.filter((v) => !v.synced && !(v as any).beamed);
 
   const handleSyncAll = async () => {
     if (networkMode !== 'ONLINE') {

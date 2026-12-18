@@ -1,3 +1,4 @@
+import { canonicalOfflineMessage, verifyOfflineSignature } from './crypto';
 /**
  * Built-in browser simulation fallback used ONLY when the FastAPI backend is not reachable
  * (e.g., if deployed as a standalone static web link on Vercel/Netlify).
@@ -148,6 +149,23 @@ function saveState(s: SimState): void {
   } catch {
     // Ignore
   }
+}
+
+// Bank-side check: pay each signed voucher once, only from locked pocket money.
+async function settleVoucher(s: SimState, uid: number, v: any) {
+  const fail = (sync_note: string) => ({ tx_ref: v.tx_ref, status: 'Failed', sync_note });
+  if (s.txns.some((t) => t.tx_ref === v.tx_ref)) return { tx_ref: v.tx_ref, status: 'Successful', sync_note: 'Already paid once. Not charged again.' };
+  const amt = Number(v.amount);
+  const payer = s.users.find((u) => u.id === uid);
+  const payee = s.users.find((u) => u.vpa.toLowerCase() === String(v.payee_vpa).toLowerCase());
+  const message = canonicalOfflineMessage(v.prev_hash, v.payer_vpa, v.payee_vpa, amt, v.offline_counter, v.nonce, v.created_offline_at);
+  if (!payer || payer.vpa !== v.payer_vpa || !(amt > 0) || !(await verifyOfflineSignature(v.public_key_spki, message, v.signature_b64))) return fail('Signature check failed.');
+  if (!payee) return fail('Payee not found.');
+  if ((s.vaults[uid] ?? 0) < amt) return fail('Not enough locked pocket money.');
+  s.vaults[uid] -= amt;
+  s.savings[payee.id] = (s.savings[payee.id] ?? 0) + amt;
+  s.txns.unshift({ ...v, payer_id: uid, payee_id: payee.id, status: 'Successful', npci_response_code: '00', fee_mdr: 0, created_at: v.created_offline_at });
+  return { tx_ref: v.tx_ref, status: 'Successful', sync_note: 'Signature verified. Payee credited.' };
 }
 
 export async function handleLocalFallback(url: string, options?: RequestInit): Promise<any> {
@@ -347,15 +365,16 @@ export async function handleLocalFallback(url: string, options?: RequestInit): P
   }
   if (url === '/api/payments/sync') {
     const uid = body.user_id;
-    const results = (body.vouchers || []).map((v: any) => {
+    const results: any[] = [];
+    for (const v of body.vouchers || []) {
       if (v.mode === 'OFFLINE_QR') {
-        s.vaults[uid] = Math.max(0, (s.vaults[uid] ?? 0) - Number(v.amount));
-      } else {
-        s.savings[uid] = Math.max(0, (s.savings[uid] ?? 0) - Number(v.amount));
+        results.push(await settleVoucher(s, uid, v));
+        continue;
       }
+      s.savings[uid] = Math.max(0, (s.savings[uid] ?? 0) - Number(v.amount));
       s.txns.unshift({ ...v, payer_id: uid, status: 'Successful', npci_response_code: '00', fee_mdr: 0, created_at: v.created_offline_at });
-      return { tx_ref: v.tx_ref, status: 'Successful', sync_note: 'Verified & settled' };
-    });
+      results.push({ tx_ref: v.tx_ref, status: 'Successful', sync_note: 'Settled' });
+    }
     saveState(s);
     return { synced_count: results.length, results };
   }

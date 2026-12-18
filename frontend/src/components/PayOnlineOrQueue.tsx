@@ -374,6 +374,10 @@ export const PayOnlineOrQueue: React.FC<Props> = ({
           <span>Zero MDR for P2P & small merchants (≤ ₹2,000).</span>
         </div>
 
+        <p role="note" className="rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-[11px] font-semibold text-amber-900">
+          ⚠ Once paid, the money cannot be taken back. Check the receiver and the amount twice before you pay.
+        </p>
+
         <button
           type="submit"
           disabled={busy}
