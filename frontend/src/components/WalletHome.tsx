@@ -204,12 +204,12 @@ export const WalletHome: React.FC<Props> = ({
 
         <div className="mt-3 flex items-end justify-between">
           <div>
-            <div className="text-[11px] text-blue-100/85">{receiver ? `Account balance • ${user.sponsor_bank}` : t.pocketBalance}</div>
+            <div className="text-[11px] text-blue-100/85">Account balance • {user.sponsor_bank}</div>
             <div className="tabular-nums text-2xl font-extrabold">
-              ₹{(receiver ? account : effectivePocket).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+              ₹{account.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
             </div>
             {receiver && credited > 0 && <div role="status" className="text-[11px] font-bold text-emerald-200">+₹{credited.toLocaleString('en-IN')} received</div>}
-            {receiver && <div className="text-[10px] text-blue-100/80">Offline pocket ₹{effectivePocket.toLocaleString('en-IN')}</div>}
+            <div className="text-[10px] text-blue-100/85">Offline pocket: ₹{effectivePocket.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</div>
           </div>
           <div className="flex gap-1.5">
             <button

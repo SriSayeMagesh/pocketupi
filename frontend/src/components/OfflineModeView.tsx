@@ -237,23 +237,23 @@ export const OfflineModeView: React.FC<Props> = ({
           <div>
             {bothBtOn ? (
               <>
-                <div className="text-xs font-extrabold text-blue-950">Connected with {peerVpa}</div>
+                <div className="text-xs font-extrabold text-blue-950">Connected with {peerName}</div>
                 <div className="text-[10px] font-medium text-blue-800">
-                  Bluetooth Mesh Active ({peerName}) • Max Offline Pocket: ₹2,000
+                  Both Bluetooth Connected • Max Offline Pocket: ₹2,000
                 </div>
               </>
             ) : bluetoothOn ? (
               <>
                 <div className="text-xs font-extrabold text-sky-950">Bluetooth ON — Waiting for {peerName}</div>
                 <div className="text-[10px] font-medium text-sky-800">
-                  Turn on {peerName}&apos;s Bluetooth ({peerVpa}) to pair • Max Pocket: ₹2,000
+                  Turn on {peerName}&apos;s Bluetooth to connect • Max Pocket: ₹2,000
                 </div>
               </>
             ) : (
               <>
                 <div className="text-xs font-extrabold text-amber-950">Bluetooth is OFF</div>
                 <div className="text-[10px] font-medium text-amber-800">
-                  Turn ON Bluetooth to pay or receive offline (Max Pocket: ₹2,000)
+                  Turn ON Bluetooth to connect with {peerName} (Max Pocket: ₹2,000)
                 </div>
               </>
             )}
@@ -307,7 +307,7 @@ export const OfflineModeView: React.FC<Props> = ({
           <div className="flex items-center justify-between">
             <h3 className="text-sm font-extrabold text-slate-900">Receive Offline Payment</h3>
             <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-[10px] font-bold text-emerald-800">
-              {bothBtOn ? `Connected: ${peerVpa}` : bluetoothOn ? 'BT ON (Waiting for peer)' : 'BT Required'}
+              {bothBtOn ? `Connected with ${peerName}` : bluetoothOn ? 'BT ON (Waiting for peer)' : 'BT Required'}
             </span>
           </div>
           <p className="text-xs text-slate-600">

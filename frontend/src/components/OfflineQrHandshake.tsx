@@ -524,23 +524,23 @@ export const OfflineQrHandshake: React.FC<Props> = ({
           <div>
             {bothBtOn ? (
               <>
-                <div className="text-[11px] font-extrabold text-blue-950">Connected with {peerVpa}</div>
+                <div className="text-[11px] font-extrabold text-blue-950">Connected with {peerName}</div>
                 <div className="text-[10px] font-medium text-blue-800">
-                  Bluetooth Mesh ({peerName}) • Standby until internet returns
+                  Both Bluetooth Connected • Standby until internet returns
                 </div>
               </>
             ) : bluetoothOn ? (
               <>
                 <div className="text-[11px] font-extrabold text-sky-950">Bluetooth ON — Waiting for {peerName}</div>
                 <div className="text-[10px] font-medium text-sky-800">
-                  Turn on {peerName}&apos;s Bluetooth ({peerVpa}) to pair
+                  Turn on {peerName}&apos;s Bluetooth to connect
                 </div>
               </>
             ) : (
               <>
                 <div className="text-[11px] font-extrabold text-amber-950">Bluetooth is OFF</div>
                 <div className="text-[10px] font-medium text-amber-800">
-                  Turn ON Bluetooth to connect with {peerVpa}
+                  Turn ON Bluetooth to connect with {peerName}
                 </div>
               </>
             )}

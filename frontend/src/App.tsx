@@ -96,7 +96,7 @@ export default function App() {
     setBt((m) => ({ ...m, [user.id]: next }));
     if (next && peerUser) {
       if (bt[peerUser.id]) {
-        setToast(`Connected with ${peerUser.full_name} (${peerUser.vpa}) via Bluetooth!`);
+        setToast(`Connected with ${peerUser.full_name} via Bluetooth!`);
       } else {
         setToast(`Bluetooth ON — Waiting for ${peerUser.full_name} to turn on Bluetooth.`);
       }
