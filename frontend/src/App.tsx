@@ -32,6 +32,7 @@ import { PayOnlineOrQueue } from './components/PayOnlineOrQueue';
 import { SyncAndHistoryView } from './components/SyncAndHistoryView';
 import { UssdModeView } from './components/UssdModeView';
 import { WalletHome } from './components/WalletHome';
+import { WelcomeSplash } from './components/WelcomeSplash';
 import { addBlock, clearChain } from './lib/chain';
 import { clearSimulationHistory, getMerchantOfflineReceipts, getMerchantReceipts, saveMerchantOfflineReceipt } from './lib/indexedDb';
 import { BluetoothPrompt, OfflineChain, QrBasket, DemoGuide, Economics, MoreServices } from './components/Upgrades';
@@ -61,6 +62,7 @@ type MobileTab = 'HOME' | 'PAY' | 'OFFLINE_QR' | 'USSD' | 'HISTORY' | 'SYNC' | '
 type AuthStage = 'LOGIN' | 'BANK_LINK' | 'APP';
 
 export default function App() {
+  const [showWelcome, setShowWelcome] = useState(true);
   const [authStage, setAuthStage] = useState<AuthStage>('LOGIN');
   const [lang, setLang] = useState<Lang>('en');
   const [networkMode, setNetworkMode] = useState<NetworkMode>(() =>
@@ -340,6 +342,7 @@ export default function App() {
 
   return (
     <div className="flex min-h-[100dvh] flex-col items-center justify-center bg-[#E9EEF5] text-slate-900 md:p-4">
+      {showWelcome && <WelcomeSplash onDone={() => setShowWelcome(false)} />}
       {authStage === 'APP' && user && (
         <nav aria-label="Switch account" className="order-first flex w-full max-w-[412px] gap-2 px-2 py-2 text-xs font-extrabold">
           {demoUsers.map((u) => (
