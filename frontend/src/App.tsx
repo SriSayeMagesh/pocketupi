@@ -341,10 +341,10 @@ export default function App() {
   };
 
   return (
-    <div className="flex min-h-[100dvh] flex-col items-center justify-center bg-[#E9EEF5] text-slate-900 md:p-4">
+    <div className="flex h-[100dvh] w-screen flex-col items-center justify-center overflow-hidden bg-[#E9EEF5] text-slate-900 md:p-3">
       {showWelcome && <WelcomeSplash onDone={() => setShowWelcome(false)} />}
       {authStage === 'APP' && user && (
-        <nav aria-label="Switch account" className="order-first flex w-full max-w-[412px] gap-2 px-2 py-2 text-xs font-extrabold">
+        <nav aria-label="Switch account" className="order-first flex w-full max-w-[412px] shrink-0 gap-2 px-2 py-1.5 text-xs font-extrabold">
           {demoUsers.map((u) => (
             <button
               key={u.id}
@@ -358,8 +358,8 @@ export default function App() {
           ))}
         </nav>
       )}
-      {/* Direct Phone-Only App Container (Full-bleed on real phones, sleek phone bezel on desktop) */}
-      <div className="relative flex min-h-[100dvh] w-full flex-col bg-[#F7F9FC] md:h-[810px] md:min-h-0 md:max-w-[412px] md:overflow-hidden md:rounded-[3rem] md:border-[7px] md:border-slate-900 md:shadow-2xl">
+      {/* Direct Phone-Only App Container (Strictly fits viewport height with zero outer page scroll) */}
+      <div className="relative flex min-h-0 w-full flex-1 flex-col overflow-hidden bg-[#F7F9FC] md:max-h-[810px] md:max-w-[412px] md:rounded-[3rem] md:border-[7px] md:border-slate-900 md:shadow-2xl">
         {btAsk && <BluetoothPrompt kind={btAsk} onClose={() => setBtAsk(null)} onOn={() => { if (user) setBt({ ...bt, [user.id]: true }); setBtAsk(null); }} />}
         {btOn && <BluetoothConnected aria-label="Bluetooth on" className="absolute right-1 top-0.5 z-30 h-3 w-3 text-[#1A73E8] md:hidden" />}
         {/* Desktop Phone Notch Status Bar */}
