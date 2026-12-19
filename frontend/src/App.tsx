@@ -70,6 +70,7 @@ export default function App() {
   const [prefillVpa, setPrefillVpa] = useState<string | undefined>(undefined);
   const [prefillNote, setPrefillNote] = useState<string | undefined>(undefined);
   const [payMode, setPayMode] = useState<'UPI' | 'BANK'>('UPI');
+  const [qrInitialTab, setQrInitialTab] = useState<'PAY' | 'COLLECT' | undefined>(undefined);
   const [demoUsers, setDemoUsers] = useState<DemoUserSummary[]>([]);
   const [user, setUser] = useState<UserProfile | null>(null);
   const [wallet, setWallet] = useState<WalletSummary | null>(null);
@@ -517,13 +518,17 @@ export default function App() {
               key={`offline-${user.id}`}
               bluetoothOn={btOn}
               askBluetooth={() => setBtAsk('send')}
+              onToggleBluetooth={() => setBt((m) => ({ ...m, [user.id]: !m[user.id] }))}
               user={user}
               wallet={wallet}
               demoUsers={demoUsers}
               lang={lang}
               pendingVouchers={pendingVouchers}
               onComplete={refreshActiveData}
-              onOpenQrHandshake={() => setMobileTab('OFFLINE_QR')}
+              onOpenQrHandshake={(initTab) => {
+                setQrInitialTab(initTab);
+                setMobileTab('OFFLINE_QR');
+              }}
             />
           ) : mobileTab === 'HOME' ? (
             <WalletHome
@@ -557,7 +562,12 @@ export default function App() {
             <OfflineQrHandshake
               user={user}
               wallet={wallet}
+              demoUsers={demoUsers}
               pendingVouchers={pendingVouchers}
+              bluetoothOn={btOn}
+              askBluetooth={() => setBtAsk('send')}
+              onToggleBluetooth={() => setBt((m) => ({ ...m, [user.id]: !m[user.id] }))}
+              initialTab={qrInitialTab}
               onBack={() => setMobileTab('HOME')}
               onComplete={refreshActiveData}
             />

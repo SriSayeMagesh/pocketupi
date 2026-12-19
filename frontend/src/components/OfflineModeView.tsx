@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { QRCodeSVG } from 'qrcode.react';
-import { CheckCircle2, Lock, QrCode, Send, ShieldCheck, Store, Volume2, WifiOff } from 'lucide-react';
+import { Bluetooth, CheckCircle2, Lock, QrCode, Send, ShieldCheck, Store, Volume2, WifiOff } from 'lucide-react';
 import {
   canonicalOfflineMessage,
   encodeCompactBearerQr,
@@ -22,8 +22,9 @@ interface Props {
   pendingVouchers: OfflineVoucherRecord[];
   bluetoothOn?: boolean;
   askBluetooth?: () => void;
+  onToggleBluetooth?: () => void;
   onComplete: () => Promise<void>;
-  onOpenQrHandshake: () => void;
+  onOpenQrHandshake: (initialTab?: 'PAY' | 'COLLECT') => void;
 }
 
 export const OfflineModeView: React.FC<Props> = ({
@@ -32,12 +33,18 @@ export const OfflineModeView: React.FC<Props> = ({
   demoUsers,
   lang,
   pendingVouchers,
+  bluetoothOn = false,
+  askBluetooth,
+  onToggleBluetooth,
   onComplete,
   onOpenQrHandshake,
 }) => {
   const t = COPY[lang];
+  const [offlineTab, setOfflineTab] = useState<'PAY' | 'RECEIVE'>('PAY');
   const [payMethod, setPayMethod] = useState<'UPI_OR_PHONE' | 'QR_NO_ID'>('UPI_OR_PHONE');
-  const [payeeUpi, setPayeeUpi] = useState('babu.mart@pocketupi');
+  const [payeeUpi, setPayeeUpi] = useState(
+    user.vpa === 'chintu@pocketbank' ? 'babu.mart@pocketupi' : 'chintu@pocketbank'
+  );
   const [amount, setAmount] = useState('120');
   const [password, setPassword] = useState('');
   const [note, setNote] = useState('');
@@ -50,10 +57,18 @@ export const OfflineModeView: React.FC<Props> = ({
   const pocketRemaining = Math.max(0, wallet.balances.offline_vault_balance - localOfflineSpent);
 
   const nearbyContacts = demoUsers.filter((u) => u.id !== user.id);
+  const peerUser = nearbyContacts[0];
+  const peerVpa = peerUser?.vpa || (user.vpa === 'chintu@pocketbank' ? 'babu.mart@pocketupi' : 'chintu@pocketbank');
+  const peerName = peerUser?.full_name || (user.vpa === 'chintu@pocketbank' ? 'Babu Bhaiya Mart' : 'Chaiwala Chintu');
 
   const handleOfflinePay = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
+    if (!bluetoothOn) {
+      setError('Turn ON Bluetooth first — Bluetooth is the local network used for offline payments.');
+      askBluetooth?.();
+      return;
+    }
     const amt = Number(amount);
     if (!amt || amt <= 0) {
       setError('Enter a valid amount.');
@@ -193,7 +208,108 @@ export const OfflineModeView: React.FC<Props> = ({
         </div>
       </div>
 
-      {paidReceipt ? (
+      {/* Bluetooth Offline Network Bar */}
+      <div
+        className={`flex items-center justify-between gap-2 rounded-2xl border p-3 shadow-xs ${
+          bluetoothOn
+            ? 'border-blue-200 bg-blue-50/80 text-blue-950'
+            : 'border-amber-200 bg-amber-50/80 text-amber-950'
+        }`}
+      >
+        <div className="flex items-center gap-2.5">
+          <div
+            className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${
+              bluetoothOn ? 'bg-[#1A73E8] text-white' : 'bg-amber-200 text-amber-900'
+            }`}
+          >
+            <Bluetooth className="h-4 w-4" />
+          </div>
+          <div>
+            {bluetoothOn ? (
+              <>
+                <div className="text-xs font-extrabold text-blue-950">Connected with {peerVpa}</div>
+                <div className="text-[10px] font-medium text-blue-800">
+                  Bluetooth Mesh Active ({peerName}) • Max Offline Pocket: ₹2,000
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="text-xs font-extrabold text-amber-950">Bluetooth is OFF</div>
+                <div className="text-[10px] font-medium text-amber-800">
+                  Turn ON Bluetooth to connect with {peerVpa} &amp; pay offline
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={() => (onToggleBluetooth ? onToggleBluetooth() : askBluetooth?.())}
+          className={`shrink-0 rounded-xl px-3 py-1.5 text-[11px] font-extrabold shadow-xs transition ${
+            bluetoothOn
+              ? 'border border-blue-300 bg-white text-blue-800 hover:bg-blue-100'
+              : 'bg-[#1A73E8] text-white hover:bg-blue-700'
+          }`}
+        >
+          {bluetoothOn ? 'BT ON ✓' : 'Turn ON'}
+        </button>
+      </div>
+
+      {/* Clear Pay vs Receive Tabs in Offline Mode */}
+      <div className="grid grid-cols-2 gap-1.5 rounded-2xl border border-slate-200 bg-white p-1.5 shadow-xs">
+        <button
+          type="button"
+          onClick={() => {
+            setOfflineTab('PAY');
+            setError('');
+          }}
+          className={`flex items-center justify-center gap-1.5 rounded-xl py-2.5 text-xs font-extrabold transition ${
+            offlineTab === 'PAY' ? 'bg-[#1A73E8] text-white shadow-xs' : 'text-slate-600 hover:bg-slate-50'
+          }`}
+        >
+          <Send className="h-3.5 w-3.5" /> Pay (Generate QR / UPI)
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            setOfflineTab('RECEIVE');
+            setError('');
+          }}
+          className={`flex items-center justify-center gap-1.5 rounded-xl py-2.5 text-xs font-extrabold transition ${
+            offlineTab === 'RECEIVE' ? 'bg-emerald-700 text-white shadow-xs' : 'text-slate-600 hover:bg-slate-50'
+          }`}
+        >
+          <QrCode className="h-3.5 w-3.5" /> Receive (QR Scanner)
+        </button>
+      </div>
+
+      {offlineTab === 'RECEIVE' ? (
+        <div className="space-y-3 rounded-3xl border border-emerald-200 bg-white p-4 shadow-xs">
+          <div className="flex items-center justify-between">
+            <h3 className="text-sm font-extrabold text-slate-900">Receive Offline Payment</h3>
+            <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-[10px] font-bold text-emerald-800">
+              {bluetoothOn ? `BT: ${peerVpa}` : 'BT Required'}
+            </span>
+          </div>
+          <p className="text-xs text-slate-600">
+            Scan the sender&apos;s Payment QR using your camera or paste their QR payload. The payment is held in{' '}
+            <strong>Standby</strong> and settles automatically to your bank when both devices go Online.
+          </p>
+          <div className="rounded-2xl border border-emerald-200 bg-emerald-50/70 p-3 text-[11px] font-semibold text-emerald-950">
+            Be worry free — the sender can&apos;t cancel the payment at any cost, so your money is safe.
+            <div className="mt-1 text-[10px] font-medium text-emerald-800">
+              Waiting for network from both sender &amp; receiver to credit bank account.
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => onOpenQrHandshake('COLLECT')}
+            className="flex w-full items-center justify-center gap-2 rounded-2xl bg-emerald-700 py-3 text-sm font-bold text-white shadow-sm hover:bg-emerald-800"
+          >
+            <QrCode className="h-4 w-4" /> Open QR Scanner to Receive
+          </button>
+        </div>
+      ) : paidReceipt ? (
         <div className="space-y-3 rounded-3xl border border-emerald-200 bg-white p-5 text-center shadow-sm">
           <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-[#1A73E8] text-white shadow-md">
             <CheckCircle2 className="h-7 w-7" />
@@ -204,7 +320,7 @@ export const OfflineModeView: React.FC<Props> = ({
           <div className="text-xs font-semibold text-slate-700">
             {paidReceipt.voucher.payee_vpa === 'ANY_BEARER' ? (
               <span className="text-emerald-700">
-                Ask any Receiver (Babu, Samosa, etc.) to scan this QR on their phone!
+                Ask {peerName} ({peerVpa}) to scan this QR on their phone!
               </span>
             ) : (
               <>
@@ -218,7 +334,7 @@ export const OfflineModeView: React.FC<Props> = ({
           </div>
 
           <div className="rounded-xl bg-amber-50 px-3 py-2 text-[11px] font-semibold text-amber-900">
-            Waiting for network from sender &amp; receiver — auto-credits receiver when Online!
+            Status: <strong>Standby (Sent via Bluetooth • Connected with {peerVpa})</strong> — Deducted from local pocket; awaiting internet to settle to bank!
           </div>
 
           <div className="flex gap-2 pt-1">
@@ -264,7 +380,7 @@ export const OfflineModeView: React.FC<Props> = ({
             <h3 className="text-sm font-extrabold text-slate-900">Offline Pay Options</h3>
             <button
               type="button"
-              onClick={onOpenQrHandshake}
+              onClick={() => onOpenQrHandshake('COLLECT')}
               className="inline-flex items-center gap-1 rounded-xl bg-teal-50 px-2.5 py-1 text-[11px] font-bold text-teal-800 hover:bg-teal-100"
             >
               <QrCode className="h-3.5 w-3.5" /> Scanner / Receive
@@ -336,7 +452,7 @@ export const OfflineModeView: React.FC<Props> = ({
           ) : (
             <div className="rounded-2xl border border-emerald-200 bg-emerald-50/70 p-3 text-[11px] text-emerald-900">
               <strong>No UPI ID needed!</strong> Enter the amount &amp; PIN <code>1112</code> to generate a signed Payment QR.{' '}
-              <strong>Any receiver</strong> (Babu, Samosa, etc.) can scan it on their phone to claim the money!
+              <strong>{peerName}</strong> ({peerVpa}) can scan it on their phone to claim the money!
             </div>
           )}
 

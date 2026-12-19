@@ -22,7 +22,7 @@ def seed_database(db: Session) -> None:
         account_number="SYS-ESCROW-POOL",
         account_type="ESCROW_POOL",
         bank_code="POCKETBANK",
-        balance=2200.0,  # Matches seeded offline vaults (1200 + 500 + 500)
+        balance=1700.0,  # Matches seeded offline vaults (1200 + 500)
     )
     rbi_clearing = Account(
         account_number="SYS-RBI-CLEARING",
@@ -69,21 +69,6 @@ def seed_database(db: Session) -> None:
             "agent_float": 5000.0,
             "fingerprint": "DEV-BABU-SOUNDBOX",
             "device_name": "Babu Bhaiya's Soundbox Phone",
-        },
-        {
-            "mobile": "9876500002",
-            "email": "samosa.chillar.king@outlook.com",
-            "full_name": "Samosa Singh",
-            "role": "consumer",
-            "vpa": "samosa@okicici",
-            "sponsor_bank": "ICICI",
-            "aadhaar_last4": "3319",
-            "tier": "STANDARD",
-            "savings": 8500.0,
-            "vault": 500.0,
-            "agent_float": 0.0,
-            "fingerprint": "DEV-SAMOSA-NARZO",
-            "device_name": "Samosa's Narzo 60 (Demo)",
         },
     ]
 

@@ -4,7 +4,7 @@ import { canonicalOfflineMessage, verifyOfflineSignature } from './crypto';
  * (e.g., if deployed as a standalone static web link on Vercel/Netlify).
  */
 
-const STORAGE_KEY = 'pocketupi_static_sim_v2';
+const STORAGE_KEY = 'pocketupi_static_sim_v3';
 
 interface SimState {
   users: any[];
@@ -32,7 +32,7 @@ function initialState(): SimState {
         kyc_status: 'EKYC_VERIFIED',
         aadhaar_last4: '4821',
         tier: 'STANDARD',
-        limits: { per_txn_limit: 500, vault_cap: 2000, max_unsynced_txns: 10 },
+        limits: { per_txn_limit: 2000, vault_cap: 2000, max_unsynced_txns: 15 },
         is_frozen: false,
         consent_artefact: { status: 'ACTIVE', ekyc_verified: true },
         devices: [
@@ -59,7 +59,7 @@ function initialState(): SimState {
         kyc_status: 'EKYC_VERIFIED',
         aadhaar_last4: '9012',
         tier: 'ENHANCED',
-        limits: { per_txn_limit: 1000, vault_cap: 5000, max_unsynced_txns: 15 },
+        limits: { per_txn_limit: 2000, vault_cap: 2000, max_unsynced_txns: 15 },
         is_frozen: false,
         consent_artefact: { status: 'ACTIVE', ekyc_verified: true },
         devices: [
@@ -75,36 +75,9 @@ function initialState(): SimState {
           },
         ],
       },
-      {
-        id: 3,
-        mobile: '9876500002',
-        email: 'samosa.chillar.king@outlook.com',
-        full_name: 'Samosa Singh',
-        role: 'consumer',
-        vpa: 'samosa@okicici',
-        sponsor_bank: 'ICICI',
-        kyc_status: 'EKYC_VERIFIED',
-        aadhaar_last4: '3319',
-        tier: 'STANDARD',
-        limits: { per_txn_limit: 500, vault_cap: 2000, max_unsynced_txns: 10 },
-        is_frozen: false,
-        consent_artefact: { status: 'ACTIVE', ekyc_verified: true },
-        devices: [
-          {
-            id: 3,
-            device_fingerprint: 'DEV-SAMOSA-NARZO',
-            device_name: 'Samosa Narzo 60',
-            is_rooted: false,
-            integrity_status: 'TRUSTED',
-            last_counter: 0,
-            last_ledger_hash: 'GENESIS',
-            is_active: true,
-          },
-        ],
-      },
     ],
-    savings: { 1: 15000, 2: 25000, 3: 8500 },
-    vaults: { 1: 1200, 2: 500, 3: 500 },
+    savings: { 1: 15000, 2: 25000 },
+    vaults: { 1: 1200, 2: 500 },
     agentFloat: { 2: 5000 },
     txns: [
       {

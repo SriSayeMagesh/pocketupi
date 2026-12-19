@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { QRCodeSVG } from 'qrcode.react';
 import {
   ArrowLeft,
+  Bluetooth,
   Camera,
   CheckCircle2,
   ChevronDown,
@@ -33,12 +34,17 @@ import {
   saveMerchantOfflineReceipt,
   saveOfflineVoucher,
 } from '../lib/indexedDb';
-import type { OfflineVoucherRecord, UserProfile, WalletSummary } from '../types';
+import type { DemoUserSummary, OfflineVoucherRecord, UserProfile, WalletSummary } from '../types';
 
 interface Props {
   user: UserProfile;
   wallet: WalletSummary;
+  demoUsers?: DemoUserSummary[];
   pendingVouchers: OfflineVoucherRecord[];
+  bluetoothOn?: boolean;
+  askBluetooth?: () => void;
+  onToggleBluetooth?: () => void;
+  initialTab?: 'PAY' | 'COLLECT';
   onBack: () => void;
   onComplete: () => Promise<void>;
 }
@@ -56,11 +62,19 @@ interface ParsedRequest {
 export const OfflineQrHandshake: React.FC<Props> = ({
   user,
   wallet,
+  demoUsers = [],
   pendingVouchers,
+  bluetoothOn = false,
+  askBluetooth,
+  onToggleBluetooth,
+  initialTab,
   onBack,
   onComplete,
 }) => {
-  const [tab, setTab] = useState<'PAY' | 'COLLECT'>(user.role === 'consumer' ? 'PAY' : 'COLLECT');
+  const [tab, setTab] = useState<'PAY' | 'COLLECT'>(initialTab || (user.role === 'consumer' ? 'PAY' : 'COLLECT'));
+  const peerUser = demoUsers.find((u) => u.id !== user.id);
+  const peerVpa = peerUser?.vpa || (user.vpa === 'chintu@pocketbank' ? 'babu.mart@pocketupi' : 'chintu@pocketbank');
+  const peerName = peerUser?.full_name || (user.vpa === 'chintu@pocketbank' ? 'Babu Bhaiya Mart' : 'Chaiwala Chintu');
   const [showTechPayload, setShowTechPayload] = useState(false);
 
   // Receiver / Shopkeeper Dynamic Multi-Part QR & Claimed Receipts
@@ -266,6 +280,11 @@ export const OfflineQrHandshake: React.FC<Props> = ({
 
   const signAndGeneratePayQr = async (targetVpa: string, targetName: string, amt: number, portion: string) => {
     setPayError('');
+    if (!bluetoothOn) {
+      setPayError(`Turn ON Bluetooth first to connect with ${peerVpa} and pay offline.`);
+      askBluetooth?.();
+      return;
+    }
     if (payPin !== '1112') {
       setPayError('Incorrect PIN (use 1112).');
       return;
@@ -463,6 +482,51 @@ export const OfflineQrHandshake: React.FC<Props> = ({
         <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[11px] font-bold text-emerald-700">
           <Lock className="h-3 w-3" /> ₹{availableOffline.toFixed(0)}
         </span>
+      </div>
+
+      {/* Bluetooth Connection Banner in QR Scanner Mode */}
+      <div
+        className={`flex items-center justify-between gap-2 rounded-2xl border p-2.5 shadow-xs ${
+          bluetoothOn
+            ? 'border-blue-200 bg-blue-50/80 text-blue-950'
+            : 'border-amber-200 bg-amber-50/80 text-amber-950'
+        }`}
+      >
+        <div className="flex items-center gap-2">
+          <span
+            className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl ${
+              bluetoothOn ? 'bg-[#1A73E8] text-white' : 'bg-amber-200 text-amber-900'
+            }`}
+          >
+            <Bluetooth className="h-4 w-4" />
+          </span>
+          <div>
+            {bluetoothOn ? (
+              <>
+                <div className="text-[11px] font-extrabold text-blue-950">Connected with {peerVpa}</div>
+                <div className="text-[10px] font-medium text-blue-800">
+                  Bluetooth Mesh ({peerName}) • Standby until internet returns
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="text-[11px] font-extrabold text-amber-950">Bluetooth is OFF</div>
+                <div className="text-[10px] font-medium text-amber-800">
+                  Turn ON Bluetooth to connect with {peerVpa}
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={() => (onToggleBluetooth ? onToggleBluetooth() : askBluetooth?.())}
+          className={`shrink-0 rounded-xl px-2.5 py-1 text-[11px] font-extrabold shadow-xs ${
+            bluetoothOn ? 'border border-blue-300 bg-white text-blue-800' : 'bg-[#1A73E8] text-white'
+          }`}
+        >
+          {bluetoothOn ? 'BT ON ✓' : 'Turn ON'}
+        </button>
       </div>
 
       <div className="grid grid-cols-2 gap-1.5 rounded-2xl border border-slate-200 bg-slate-100 p-1 text-xs">

@@ -35,7 +35,7 @@ def test_seeded_wallet_and_escrow_coverage(client):
     assert res.status_code == 200
     metrics = res.json()["metrics"]
     assert metrics["escrow_coverage_pct"] == 100.0
-    assert metrics["escrow_pool_balance"] == 2200.0
+    assert metrics["escrow_pool_balance"] == 1700.0
 
 
 def test_register_ekyc_and_rooted_block(client):
@@ -110,7 +110,7 @@ def test_ussd_99_session_transfer(client):
     assert "UPI ID" in s2["screen"]
     s2b = client.post("/api/payments/ussd", json={"session_id": sid, "mobile": "9876543210", "input_value": "2"}).json()
     assert "UPI ID" in s2b["screen"]
-    s3 = client.post("/api/payments/ussd", json={"session_id": sid, "mobile": "9876543210", "input_value": "samosa@okicici"}).json()
+    s3 = client.post("/api/payments/ussd", json={"session_id": sid, "mobile": "9876543210", "input_value": "babu.mart@pocketupi"}).json()
     assert "Amount" in s3["screen"]
     s4 = client.post("/api/payments/ussd", json={"session_id": sid, "mobile": "9876543210", "input_value": "150"}).json()
     assert "PIN" in s4["screen"]

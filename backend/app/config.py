@@ -7,13 +7,13 @@ DATABASE_URL = os.getenv("DATABASE_URL", "sqlite:///./pocketupi.db")
 # RBI Offline Digital Payment & UPI Lite Limits (INR)
 OFFLINE_LIMITS = {
     "STANDARD": {
-        "per_txn_limit": 500.0,
+        "per_txn_limit": 2000.0,
         "vault_cap": 2000.0,
-        "max_unsynced_txns": 10,
+        "max_unsynced_txns": 15,
     },
     "ENHANCED": {
-        "per_txn_limit": 1000.0,
-        "vault_cap": 5000.0,
+        "per_txn_limit": 2000.0,
+        "vault_cap": 2000.0,
         "max_unsynced_txns": 15,
     },
 }
