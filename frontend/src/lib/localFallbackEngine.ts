@@ -76,7 +76,7 @@ function initialState(): SimState {
         ],
       },
     ],
-    savings: { 1: 15000, 2: 25000 },
+    savings: { 1: 25000, 2: 10000 },
     vaults: { 1: 1200, 2: 500 },
     agentFloat: { 2: 5000 },
     txns: [
@@ -257,6 +257,7 @@ export async function handleLocalFallback(url: string, options?: RequestInit): P
     const uid = body.user_id;
     const amt = Number(body.amount);
     if ((s.savings[uid] ?? 0) < amt) throw new Error('Insufficient bank balance.');
+    if ((s.vaults[uid] ?? 0) + amt > 2000) throw new Error('Offline Pocket cap is ₹2,000.');
     s.savings[uid] -= amt;
     s.vaults[uid] = (s.vaults[uid] ?? 0) + amt;
     const tx_ref = `VLT${Math.random().toString(36).slice(2, 10).toUpperCase()}`;

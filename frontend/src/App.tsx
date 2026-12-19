@@ -113,7 +113,7 @@ export default function App() {
     await hydrateAccountData(prof);
   };
 
-  // The bank pays a basket QR only when BOTH payer and receiver are online.
+  // Settle scanned offline QR payments as soon as the payer turns Online (or both are Online).
   useEffect(() => {
     if (!user || settling.current) return;
     settling.current = true;
@@ -124,26 +124,28 @@ export default function App() {
       let bankBal = 0;
       try {
         for (const r of (await getMerchantReceipts()).filter((x) => !x.synced)) {
-          const payee = demoUsers.find((u) => u.vpa.toLowerCase() === r.payee_vpa);
-          if (!payee || netOf(r.user_id) !== 'ONLINE' || netOf(payee.id) !== 'ONLINE') continue;
-          const out = (await api.syncBatch(r.user_id, [r])).results[0];
-          await saveMerchantOfflineReceipt({ ...r, status: out.status, synced: true, sync_note: out.sync_note });
-          const mine = (await getOfflineVouchers(r.user_id)).find((v) => v.tx_ref === r.tx_ref);
-          if (mine) await saveOfflineVoucher({ ...mine, status: out.status, synced: true, sync_note: out.sync_note });
-          if (out.status === 'Successful') {
-            await addBlock('SETTLED', { tx_ref: r.tx_ref, payer_vpa: r.payer_vpa, payee_vpa: r.payee_vpa, amount: r.amount });
-            credited += Number(r.amount);
-            who = payee.full_name;
-            bankBal = (await api.getWallet(payee.id)).balances.savings_balance;
-          } else setToast(`Rejected: ${out.sync_note}`);
+          const payer = demoUsers.find((u) => u.vpa.toLowerCase() === r.payer_vpa.toLowerCase());
+          const payee = demoUsers.find((u) => u.vpa.toLowerCase() === r.payee_vpa.toLowerCase());
+          if (!payer || !payee || netOf(payer.id) !== 'ONLINE') continue;
+          await api.claimReceivedOffline(payee.id, [r]);
+          await saveMerchantOfflineReceipt({ ...r, status: 'Successful', synced: true, sync_note: 'Settled via Bank Switch' });
+          const payerVoucher = (await getOfflineVouchers(payer.id)).find((v) => v.tx_ref === r.tx_ref);
+          if (payerVoucher) {
+            await saveOfflineVoucher({ ...payerVoucher, status: 'Successful', synced: true, sync_note: 'Settled to receiver' });
+          }
+          await addBlock('RECEIVED', { tx_ref: r.tx_ref, payer_vpa: r.payer_vpa, payee_vpa: r.payee_vpa, amount: r.amount });
+          await addBlock('SETTLED', { tx_ref: r.tx_ref, payer_vpa: r.payer_vpa, payee_vpa: r.payee_vpa, amount: r.amount });
+          credited += Number(r.amount);
+          who = payee.full_name;
+          bankBal = (await api.getWallet(payee.id)).balances.savings_balance;
           done++;
         }
         if (done) { await refreshActiveData(); setTick((t) => t + 1); }
-        if (credited) setToast(`₹${credited} added to ${who}'s account (bank balance ₹${bankBal.toLocaleString('en-IN')}). QR removed from basket.`);
+        if (credited) setToast(`₹${credited} added to ${who}'s bank account (balance ₹${bankBal.toLocaleString('en-IN')}).`);
       } catch { /* retried on the next change */ }
       settling.current = false;
     })();
-  }, [networkMode, netMap, user?.id, tick]);
+  }, [networkMode, netMap, user?.id, demoUsers, tick]);
   const [toast, setToast] = useState('');
   const [isSyncing, setIsSyncing] = useState(false);
 
@@ -255,6 +257,10 @@ export default function App() {
             const out = map.get(v.tx_ref);
             if (out) {
               await saveOfflineVoucher({ ...v, status: out.status, synced: true, sync_note: out.sync_note });
+              if (out.status === 'Successful' && v.mode === 'OFFLINE_QR') {
+                await addBlock('RECEIVED', { tx_ref: v.tx_ref, payer_vpa: v.payer_vpa, payee_vpa: v.payee_vpa, amount: v.amount });
+                await addBlock('SETTLED', { tx_ref: v.tx_ref, payer_vpa: v.payer_vpa, payee_vpa: v.payee_vpa, amount: v.amount });
+              }
             }
           }
           if (!cancelled) {
@@ -269,6 +275,8 @@ export default function App() {
           const claimRes = await api.claimReceivedOffline(activeUser.id, unclaimed);
           for (const r of unclaimed) {
             await saveMerchantOfflineReceipt({ ...r, status: 'Successful', synced: true });
+            await addBlock('RECEIVED', { tx_ref: r.tx_ref, payer_vpa: r.payer_vpa, payee_vpa: r.payee_vpa, amount: r.amount });
+            await addBlock('SETTLED', { tx_ref: r.tx_ref, payer_vpa: r.payer_vpa, payee_vpa: r.payee_vpa, amount: r.amount });
           }
           if (!cancelled && claimRes.credited_count > 0) {
             const totalAdded = unclaimed.reduce((sum, item) => sum + Number(item.amount || 0), 0);
