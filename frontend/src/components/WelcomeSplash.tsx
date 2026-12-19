@@ -80,8 +80,14 @@ export const WelcomeSplash: React.FC<Props> = ({ onDone }) => {
       onClick={() => {
         if (needsTap) startAudio();
       }}
-      className="fixed inset-0 z-[100] flex flex-col items-center justify-center bg-gradient-to-b from-[#b91c1c] via-[#dc2626] to-[#7f1d1d] p-4 select-none"
+      className="fixed inset-0 z-[100] h-[100dvh] w-screen overflow-hidden bg-black select-none"
     >
+      <img
+        src={posterUrl}
+        alt="PocketUpi Thadaladi — Kick Buttowski Welcome Poster"
+        className="h-full w-full object-cover"
+      />
+
       <button
         type="button"
         onClick={(e) => {
@@ -93,15 +99,7 @@ export const WelcomeSplash: React.FC<Props> = ({ onDone }) => {
         Skip <SkipForward className="h-3.5 w-3.5" />
       </button>
 
-      <div className="relative w-full max-w-2xl overflow-hidden rounded-3xl border-4 border-amber-300 bg-black shadow-2xl">
-        <img
-          src={posterUrl}
-          alt="PocketUpi Thadaladi — Kick Buttowski Welcome Poster"
-          className="h-auto w-full object-contain"
-        />
-      </div>
-
-      <div className="mt-5 text-center">
+      <div className="absolute inset-x-0 bottom-6 z-10 flex justify-center px-4">
         {needsTap ? (
           <button
             type="button"
@@ -109,14 +107,14 @@ export const WelcomeSplash: React.FC<Props> = ({ onDone }) => {
               e.stopPropagation();
               startAudio();
             }}
-            className="inline-flex animate-pulse items-center gap-2 rounded-full border-2 border-amber-300 bg-amber-400 px-6 py-3 text-sm font-black uppercase tracking-wide text-slate-950 shadow-xl hover:bg-amber-300"
+            className="inline-flex animate-pulse items-center gap-2 rounded-full border-2 border-amber-300 bg-black/75 px-5 py-2.5 text-xs font-black uppercase tracking-wide text-amber-300 shadow-xl backdrop-blur-xs hover:bg-black/90"
           >
-            <Volume2 className="h-5 w-5" /> Tap to Play Intro &amp; Enter PocketUPI
+            <Volume2 className="h-4 w-4" /> Tap to Enter • PocketUPI Loading...
           </button>
         ) : (
-          <div className="inline-flex items-center gap-2 rounded-full bg-black/55 px-5 py-2 text-xs font-extrabold text-amber-200">
-            <Volume2 className="h-4 w-4 animate-bounce text-amber-300" />
-            {playing ? 'En vazhi, thani vazhi! Entering PocketUPI...' : 'Loading PocketUPI...'}
+          <div className="inline-flex items-center gap-2 rounded-full bg-black/65 px-5 py-2 text-xs font-extrabold text-amber-200 backdrop-blur-xs">
+            <Volume2 className={`h-4 w-4 text-amber-300 ${playing ? 'animate-bounce' : 'animate-pulse'}`} />
+            PocketUPI Loading...
           </div>
         )}
       </div>
