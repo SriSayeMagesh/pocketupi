@@ -8,6 +8,11 @@ export interface Block { n: number; type: BlockType; tx_ref: string; payer: stri
 export const getChain = (): Block[] => {
   try { return JSON.parse(localStorage.getItem(KEY) || '[]'); } catch { return []; }
 };
+
+export function clearChain() {
+  try { localStorage.removeItem(KEY); } catch { /* storage optional */ }
+  window.dispatchEvent(new Event('pocketupi-chain'));
+}
 const body = (b: Block) => JSON.stringify({ n: b.n, type: b.type, tx_ref: b.tx_ref, payer: b.payer, payee: b.payee, amount: b.amount, at: b.at, prev: b.prev });
 
 export async function addBlock(type: BlockType, v: { tx_ref: string; payer_vpa: string; payee_vpa: string; amount: number | string }) {

@@ -13,13 +13,14 @@ import {
 import { api } from '../lib/api';
 import { saveOfflineVoucher } from '../lib/indexedDb';
 import type { NetworkMode, OfflineVoucherRecord, TransactionRecord, UserProfile } from '../types';
+import { OfflineChain } from './Upgrades';
 
 interface Props {
   user: UserProfile;
   networkMode: NetworkMode;
   history: TransactionRecord[];
   pendingVouchers: OfflineVoucherRecord[];
-  initialTab?: 'SYNC' | 'HISTORY';
+  initialTab?: 'SYNC' | 'OFFLINE_HISTORY' | 'HISTORY';
   onBack: () => void;
   onSyncComplete: () => Promise<void>;
 }
@@ -49,7 +50,7 @@ export const SyncAndHistoryView: React.FC<Props> = ({
   onBack,
   onSyncComplete,
 }) => {
-  const [tab, setTab] = useState<'SYNC' | 'HISTORY'>(initialTab);
+  const [tab, setTab] = useState<'SYNC' | 'OFFLINE_HISTORY' | 'HISTORY'>(initialTab);
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [syncing, setSyncing] = useState(false);
   const [syncFeedback, setSyncFeedback] = useState<string>('');
@@ -168,12 +169,18 @@ export const SyncAndHistoryView: React.FC<Props> = ({
         </button>
       </div>
 
-      <div className="grid grid-cols-2 gap-1.5 rounded-2xl border border-slate-200 bg-slate-100 p-1 text-xs">
+      <div className="grid grid-cols-3 gap-1.5 rounded-2xl border border-slate-200 bg-slate-100 p-1 text-[11px]">
         <button
           onClick={() => setTab('SYNC')}
           className={`rounded-xl py-2 font-bold transition ${tab === 'SYNC' ? 'bg-white text-emerald-700 shadow-xs' : 'text-slate-600'}`}
         >
-          Sync Engine ({unsynced.length})
+          Sync ({unsynced.length})
+        </button>
+        <button
+          onClick={() => setTab('OFFLINE_HISTORY')}
+          className={`rounded-xl py-2 font-bold transition ${tab === 'OFFLINE_HISTORY' ? 'bg-white text-amber-800 shadow-xs' : 'text-slate-600'}`}
+        >
+          Offline History
         </button>
         <button
           onClick={() => setTab('HISTORY')}
@@ -220,7 +227,14 @@ export const SyncAndHistoryView: React.FC<Props> = ({
         </div>
       </div>
 
-      {tab === 'SYNC' ? (
+      {tab === 'OFFLINE_HISTORY' ? (
+        <div className="space-y-3">
+          <div className="rounded-2xl border border-amber-200 bg-amber-50/70 p-3 text-[11px] font-medium text-amber-950">
+            Each offline payment creates <strong>2 blocks</strong>: <strong>Block 1 (Payment Initiated)</strong> when scanned/received offline, and <strong>Block 2 (Payment Done)</strong> once both devices turn Online.
+          </div>
+          <OfflineChain user={user} />
+        </div>
+      ) : tab === 'SYNC' ? (
         <div className="space-y-3">
           <button
             onClick={handleSyncAll}

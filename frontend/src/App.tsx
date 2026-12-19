@@ -32,8 +32,8 @@ import { PayOnlineOrQueue } from './components/PayOnlineOrQueue';
 import { SyncAndHistoryView } from './components/SyncAndHistoryView';
 import { UssdModeView } from './components/UssdModeView';
 import { WalletHome } from './components/WalletHome';
-import { addBlock } from './lib/chain';
-import { getMerchantOfflineReceipts, getMerchantReceipts, saveMerchantOfflineReceipt } from './lib/indexedDb';
+import { addBlock, clearChain } from './lib/chain';
+import { clearSimulationHistory, getMerchantOfflineReceipts, getMerchantReceipts, saveMerchantOfflineReceipt } from './lib/indexedDb';
 import { BluetoothPrompt, OfflineChain, QrBasket, DemoGuide, Economics, MoreServices } from './components/Upgrades';
 import { api } from './lib/api';
 import { type Lang } from './lib/i18n';
@@ -88,6 +88,20 @@ export default function App() {
   const settling = useRef(false);
   const netOf = (id: number) => (user && id === user.id ? networkMode : netMap[id] ?? 'ONLINE');
   const btOn = !!(user && bt[user.id]);
+  const peerUser = user ? demoUsers.find((u) => u.id !== user.id) : undefined;
+  const peerBtOn = !!(peerUser && bt[peerUser.id]);
+  const toggleMyBluetooth = () => {
+    if (!user) return;
+    const next = !bt[user.id];
+    setBt((m) => ({ ...m, [user.id]: next }));
+    if (next && peerUser) {
+      if (bt[peerUser.id]) {
+        setToast(`Connected with ${peerUser.full_name} (${peerUser.vpa}) via Bluetooth!`);
+      } else {
+        setToast(`Bluetooth ON — Waiting for ${peerUser.full_name} to turn on Bluetooth.`);
+      }
+    }
+  };
   const switchTo = async (id: number) => {
     if (!user || user.id === id) return;
     const prof = await api.getUser(id);
@@ -141,8 +155,9 @@ export default function App() {
 
   useEffect(() => {
     (async () => {
-      const cached = await getCachedDemoUsers();
-      if (cached.length) setDemoUsers(cached);
+      clearChain();
+      try { localStorage.removeItem('pocketupi_static_sim_v3'); } catch { /* ignore */ }
+      try { await clearSimulationHistory(); } catch { /* ignore */ }
       if (typeof navigator !== 'undefined' && navigator.onLine) {
         try {
           const users = await api.listUsers();
@@ -517,8 +532,9 @@ export default function App() {
             <OfflineModeView
               key={`offline-${user.id}`}
               bluetoothOn={btOn}
+              peerBluetoothOn={peerBtOn}
               askBluetooth={() => setBtAsk('send')}
-              onToggleBluetooth={() => setBt((m) => ({ ...m, [user.id]: !m[user.id] }))}
+              onToggleBluetooth={toggleMyBluetooth}
               user={user}
               wallet={wallet}
               demoUsers={demoUsers}
@@ -565,8 +581,10 @@ export default function App() {
               demoUsers={demoUsers}
               pendingVouchers={pendingVouchers}
               bluetoothOn={btOn}
+              peerBluetoothOn={peerBtOn}
               askBluetooth={() => setBtAsk('send')}
-              onToggleBluetooth={() => setBt((m) => ({ ...m, [user.id]: !m[user.id] }))}
+              onToggleBluetooth={toggleMyBluetooth}
+              onNotify={(msg) => setToast(msg)}
               initialTab={qrInitialTab}
               onBack={() => setMobileTab('HOME')}
               onComplete={refreshActiveData}

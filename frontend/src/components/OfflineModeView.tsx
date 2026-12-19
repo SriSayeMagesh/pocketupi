@@ -13,6 +13,7 @@ import { getOrCreateDeviceKeyState, saveDeviceKeyState, saveOfflineVoucher } fro
 import { COPY, type Lang } from '../lib/i18n';
 import type { DemoUserSummary, OfflineVoucherRecord, UserProfile, WalletSummary } from '../types';
 import { OfflineCartoonGuide } from './OfflineCartoonGuide';
+import { OfflineChain } from './Upgrades';
 
 interface Props {
   user: UserProfile;
@@ -21,6 +22,7 @@ interface Props {
   lang: Lang;
   pendingVouchers: OfflineVoucherRecord[];
   bluetoothOn?: boolean;
+  peerBluetoothOn?: boolean;
   askBluetooth?: () => void;
   onToggleBluetooth?: () => void;
   onComplete: () => Promise<void>;
@@ -34,11 +36,13 @@ export const OfflineModeView: React.FC<Props> = ({
   lang,
   pendingVouchers,
   bluetoothOn = false,
+  peerBluetoothOn = false,
   askBluetooth,
   onToggleBluetooth,
   onComplete,
   onOpenQrHandshake,
 }) => {
+  const bothBtOn = bluetoothOn && peerBluetoothOn;
   const t = COPY[lang];
   const [offlineTab, setOfflineTab] = useState<'PAY' | 'RECEIVE'>('PAY');
   const [payMethod, setPayMethod] = useState<'UPI_OR_PHONE' | 'QR_NO_ID'>('UPI_OR_PHONE');
@@ -211,32 +215,45 @@ export const OfflineModeView: React.FC<Props> = ({
       {/* Bluetooth Offline Network Bar */}
       <div
         className={`flex items-center justify-between gap-2 rounded-2xl border p-3 shadow-xs ${
-          bluetoothOn
+          bothBtOn
             ? 'border-blue-200 bg-blue-50/80 text-blue-950'
-            : 'border-amber-200 bg-amber-50/80 text-amber-950'
+            : bluetoothOn
+              ? 'border-sky-200 bg-sky-50/80 text-sky-950'
+              : 'border-amber-200 bg-amber-50/80 text-amber-950'
         }`}
       >
         <div className="flex items-center gap-2.5">
           <div
             className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${
-              bluetoothOn ? 'bg-[#1A73E8] text-white' : 'bg-amber-200 text-amber-900'
+              bothBtOn
+                ? 'bg-[#1A73E8] text-white'
+                : bluetoothOn
+                  ? 'bg-sky-600 text-white'
+                  : 'bg-amber-200 text-amber-900'
             }`}
           >
             <Bluetooth className="h-4 w-4" />
           </div>
           <div>
-            {bluetoothOn ? (
+            {bothBtOn ? (
               <>
                 <div className="text-xs font-extrabold text-blue-950">Connected with {peerVpa}</div>
                 <div className="text-[10px] font-medium text-blue-800">
                   Bluetooth Mesh Active ({peerName}) • Max Offline Pocket: ₹2,000
                 </div>
               </>
+            ) : bluetoothOn ? (
+              <>
+                <div className="text-xs font-extrabold text-sky-950">Bluetooth ON — Waiting for {peerName}</div>
+                <div className="text-[10px] font-medium text-sky-800">
+                  Turn on {peerName}&apos;s Bluetooth ({peerVpa}) to pair • Max Pocket: ₹2,000
+                </div>
+              </>
             ) : (
               <>
                 <div className="text-xs font-extrabold text-amber-950">Bluetooth is OFF</div>
                 <div className="text-[10px] font-medium text-amber-800">
-                  Turn ON Bluetooth to connect with {peerVpa} &amp; pay offline
+                  Turn ON Bluetooth to pay or receive offline (Max Pocket: ₹2,000)
                 </div>
               </>
             )}
@@ -246,9 +263,11 @@ export const OfflineModeView: React.FC<Props> = ({
           type="button"
           onClick={() => (onToggleBluetooth ? onToggleBluetooth() : askBluetooth?.())}
           className={`shrink-0 rounded-xl px-3 py-1.5 text-[11px] font-extrabold shadow-xs transition ${
-            bluetoothOn
+            bothBtOn
               ? 'border border-blue-300 bg-white text-blue-800 hover:bg-blue-100'
-              : 'bg-[#1A73E8] text-white hover:bg-blue-700'
+              : bluetoothOn
+                ? 'border border-sky-300 bg-white text-sky-800 hover:bg-sky-100'
+                : 'bg-[#1A73E8] text-white hover:bg-blue-700'
           }`}
         >
           {bluetoothOn ? 'BT ON ✓' : 'Turn ON'}
@@ -288,7 +307,7 @@ export const OfflineModeView: React.FC<Props> = ({
           <div className="flex items-center justify-between">
             <h3 className="text-sm font-extrabold text-slate-900">Receive Offline Payment</h3>
             <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-[10px] font-bold text-emerald-800">
-              {bluetoothOn ? `BT: ${peerVpa}` : 'BT Required'}
+              {bothBtOn ? `Connected: ${peerVpa}` : bluetoothOn ? 'BT ON (Waiting for peer)' : 'BT Required'}
             </span>
           </div>
           <p className="text-xs text-slate-600">
@@ -334,7 +353,7 @@ export const OfflineModeView: React.FC<Props> = ({
           </div>
 
           <div className="rounded-xl bg-amber-50 px-3 py-2 text-[11px] font-semibold text-amber-900">
-            Status: <strong>Standby (Sent via Bluetooth • Connected with {peerVpa})</strong> — Deducted from local pocket; awaiting internet to settle to bank!
+            Status: <strong>Standby (Sent via Bluetooth • Awaiting internet to settle to bank)</strong> — Deducted from local pocket!
           </div>
 
           <div className="flex gap-2 pt-1">
@@ -510,6 +529,8 @@ export const OfflineModeView: React.FC<Props> = ({
           </div>
         </form>
       )}
+
+      <OfflineChain user={user} />
 
       <div>
         <div className="mb-2 px-1 text-[11px] font-extrabold uppercase tracking-wider text-slate-500">

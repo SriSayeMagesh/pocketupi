@@ -175,3 +175,15 @@ export async function getCachedDemoUsers(): Promise<DemoUserSummary[]> {
 export async function getMerchantReceipts(): Promise<OfflineVoucherRecord[]> {
   return idbGetAll<OfflineVoucherRecord>('merchant_receipts');
 }
+
+export async function clearSimulationHistory(): Promise<void> {
+  const db = await openDb();
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction(['offline_vouchers', 'merchant_receipts', 'kv_cache'], 'readwrite');
+    tx.objectStore('offline_vouchers').clear();
+    tx.objectStore('merchant_receipts').clear();
+    tx.objectStore('kv_cache').clear();
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+  });
+}

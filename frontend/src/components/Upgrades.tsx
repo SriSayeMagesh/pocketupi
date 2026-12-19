@@ -242,7 +242,11 @@ export function QrBasket({ user, tick, onAdded, bluetoothOn, btOf, askBluetooth,
   );
 }
 
-const label: Record<string, string> = { ISSUED: 'QR issued offline', RECEIVED: 'QR received in basket', SETTLED: 'Settled: receiver credited' };
+const label: Record<string, string> = {
+  ISSUED: 'QR Created Offline',
+  RECEIVED: 'Payment Initiated (Queued Offline)',
+  SETTLED: 'Payment Done (Settled Online)',
+};
 export function OfflineChain({ user }: { user: any }) {
   const [chain, setChain] = useState<Block[]>(getChain());
   const [all, setAll] = useState(false);
