@@ -135,9 +135,9 @@ export const LoginStepScreen: React.FC<Props> = ({
   };
 
   return (
-    <div className="space-y-3.5 pb-6 pt-1">
+    <div className="space-y-2 pb-2 pt-0.5">
       {/* Required Page-2 "About" Welcome Header for Evaluator + User Clarity */}
-      <div className="rounded-3xl bg-gradient-to-br from-[#1A73E8] via-[#175CD3] to-[#0F766E] p-4 text-white shadow-md">
+      <div className="rounded-2xl bg-gradient-to-br from-[#1A73E8] via-[#175CD3] to-[#0F766E] p-3 text-white shadow-md">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
             <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-white text-lg font-black text-[#1A73E8] shadow-xs">
@@ -153,7 +153,7 @@ export const LoginStepScreen: React.FC<Props> = ({
           </span>
         </div>
 
-        <div className="mt-2.5 rounded-2xl bg-white/10 p-2.5 text-[11px] leading-snug text-blue-50">
+        <div className="mt-2 rounded-xl bg-white/10 p-2 text-[10px] leading-snug text-blue-50">
           <div className="mb-0.5 flex items-center gap-1 font-bold text-white">
             <Info className="h-3 w-3" /> {t.aboutTitle}
           </div>
@@ -164,7 +164,7 @@ export const LoginStepScreen: React.FC<Props> = ({
           type="button"
           disabled={busy}
           onClick={handleInstantDemo}
-          className="mt-3 flex w-full items-center justify-center gap-1.5 rounded-2xl bg-white py-2 text-xs font-extrabold text-[#1A73E8] shadow-sm transition hover:bg-blue-50"
+          className="mt-2 flex w-full items-center justify-center gap-1.5 rounded-xl bg-white py-1.5 text-xs font-extrabold text-[#1A73E8] shadow-sm transition hover:bg-blue-50"
         >
           <Zap className="h-3.5 w-3.5 fill-current" /> 1-Tap Quick Demo (Chintu • PIN 1112)
         </button>
@@ -211,7 +211,7 @@ export const LoginStepScreen: React.FC<Props> = ({
 
       {authMode === 'EMAIL_OTP' ? (
         !otpSent ? (
-          <form onSubmit={handleSendOtp} className="space-y-2.5 rounded-3xl border border-slate-200 bg-white p-3.5 shadow-xs">
+          <form onSubmit={handleSendOtp} className="space-y-2 rounded-2xl border border-slate-200 bg-white p-3 shadow-xs">
             <div>
               <label className="mb-1 block text-xs font-semibold text-slate-700">Registered Email ID</label>
               <div className="relative">

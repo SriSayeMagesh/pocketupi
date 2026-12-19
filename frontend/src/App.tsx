@@ -341,16 +341,16 @@ export default function App() {
   };
 
   return (
-    <div className="flex h-[100dvh] w-screen flex-col items-center justify-center overflow-hidden bg-[#E9EEF5] text-slate-900 md:p-3">
+    <div className="flex h-[100dvh] w-full flex-col items-center justify-center overflow-hidden bg-[#E9EEF5] text-slate-900 md:p-2">
       {showWelcome && <WelcomeSplash onDone={() => setShowWelcome(false)} />}
       {authStage === 'APP' && user && (
-        <nav aria-label="Switch account" className="order-first flex w-full max-w-[412px] shrink-0 gap-2 px-2 py-1.5 text-xs font-extrabold">
+        <nav aria-label="Switch account" className="order-first flex w-full max-w-[390px] shrink-0 gap-2 px-2 py-1 text-xs font-extrabold">
           {demoUsers.map((u) => (
             <button
               key={u.id}
               type="button"
               onClick={() => switchTo(u.id)}
-              className={`flex-1 rounded-full border-2 px-2 py-1.5 ${u.id === user.id ? 'border-[#c9a24b] bg-white text-slate-900' : 'border-white/40 bg-white/20 text-white'}`}
+              className={`flex-1 rounded-full border-2 px-2 py-1 ${u.id === user.id ? 'border-[#c9a24b] bg-white text-slate-900' : 'border-white/40 bg-white/20 text-white'}`}
             >
               {u.full_name.split(' ')[0]}
               {u.vpa === 'babu.mart@pocketupi' ? ' (Receiver)' : u.vpa === 'chintu@pocketbank' ? ' (Payer)' : ''}
@@ -359,7 +359,7 @@ export default function App() {
         </nav>
       )}
       {/* Direct Phone-Only App Container (Strictly fits viewport height with zero outer page scroll) */}
-      <div className="relative flex min-h-0 w-full flex-1 flex-col overflow-hidden bg-[#F7F9FC] md:max-h-[810px] md:max-w-[412px] md:rounded-[3rem] md:border-[7px] md:border-slate-900 md:shadow-2xl">
+      <div className="relative flex min-h-0 w-full flex-1 flex-col overflow-hidden bg-[#F7F9FC] md:h-full md:max-h-[calc(100dvh-16px)] md:max-w-[390px] md:rounded-[2.5rem] md:border-[6px] md:border-slate-900 md:shadow-2xl">
         {btAsk && <BluetoothPrompt kind={btAsk} onClose={() => setBtAsk(null)} onOn={() => { if (user) setBt({ ...bt, [user.id]: true }); setBtAsk(null); }} />}
         {btOn && <BluetoothConnected aria-label="Bluetooth on" className="absolute right-1 top-0.5 z-30 h-3 w-3 text-[#1A73E8] md:hidden" />}
         {/* Desktop Phone Notch Status Bar */}

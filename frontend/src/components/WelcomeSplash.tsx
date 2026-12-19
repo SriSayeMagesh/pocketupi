@@ -80,7 +80,7 @@ export const WelcomeSplash: React.FC<Props> = ({ onDone }) => {
       onClick={() => {
         if (needsTap) startAudio();
       }}
-      className="fixed inset-0 z-[100] h-[100dvh] w-screen overflow-hidden bg-black select-none"
+      className="fixed inset-0 z-[100] h-[100dvh] w-full overflow-hidden bg-black select-none"
     >
       <img
         src={posterUrl}
